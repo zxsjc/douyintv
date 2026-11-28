@@ -897,9 +897,19 @@ class MainActivity : Activity() {
     /** 把直播分页器里（含播放页续拉）的房间合并进网格，按 id 去重 */
     private fun syncLiveRoomsFromPager() {
         if (activeCategory != LIVE_TAB || !uiReady) return
+        // ★ 播放页里判死（3 秒连不上 / 反复断流）的房间，回到网格就撤掉，
+        //   别让用户再点一次同样的黑屏
+        val dead = items.filter { LivePager.isBad(it.awemeId) }
+        if (dead.isNotEmpty()) {
+            items.removeAll(dead)
+            adapter.replaceAll(items)
+            tvCount.text = "共 ${adapter.size()} 个直播间"
+            Log.d(TAG, "直播网格撤掉 ${dead.size} 个播不了的房间，剩 ${adapter.size()}")
+        }
         if (LivePager.collected.isEmpty()) return
         val extra = ArrayList<DouyinApi.VideoItem>()
         for (r in LivePager.collected) {
+            if (LivePager.isBad(r.awemeId)) continue
             if (items.any { it.awemeId == r.awemeId }) continue
             if (extra.any { it.awemeId == r.awemeId }) continue
             extra.add(r)
@@ -927,15 +937,36 @@ class MainActivity : Activity() {
         }
 
         Thread {
-            val batch = LivePager.next(Prefs.getCookie(this))
+            val cookie = Prefs.getCookie(this)
+            // ★ 首屏一次多拉几批：第一批只有「关注的主播在播」（可能就 2~3 个），
+            //   接着要补推荐池，否则一进来就是三张卡，看着像没数据。
+            val acc = ArrayList<DouyinApi.VideoItem>()
+            var fetchErr: String? = null
+            var exhausted = false
+            var rounds = 0
+            while (true) {
+                val b = LivePager.next(cookie)
+                if (b.items.isEmpty()) {
+                    fetchErr = b.error
+                    exhausted = b.exhausted
+                    break
+                }
+                // 播放页里判死过的房间（3 秒连不上）不再铺回网格
+                for (r in b.items) if (!LivePager.isBad(r.awemeId)) acc.add(r)
+                rounds++
+                if (!reset) break                     // 续拉：一批就够
+                if (acc.size >= 18) break             // 首屏够铺满 4 行
+                if (!LivePager.hasMore) break
+                if (rounds >= 4) break                // 最多 4 批，别让用户等太久
+            }
             handler.post {
                 if (gen != loadGen) return@post
                 if (isFinishing) return@post
                 loading = false
                 hasMore = LivePager.hasMore
 
-                if (batch.items.isEmpty()) {
-                    val err = batch.error
+                if (acc.isEmpty()) {
+                    val err = fetchErr
                     if (items.isEmpty()) {
                         showPlaceholder(
                             if (err != null) "直播列表加载失败\n\n" + err
@@ -949,12 +980,12 @@ class MainActivity : Activity() {
                     return@post
                 }
 
-                if (reset) adapter.replaceAll(batch.items) else adapter.append(batch.items)
+                if (reset) adapter.replaceAll(acc) else adapter.append(acc)
                 hidePlaceholder()
                 gridView.visibility = View.VISIBLE
                 tvCount.text = "共 ${adapter.size()} 个直播间"
-                tvHint.text = "直播 · 正在直播" + if (hasMore) "　↓ 到底自动换一批" else "（已到底）"
-                Log.d(TAG, "直播 ${batch.items.size} 个，累计 ${adapter.size()}")
+                tvHint.text = "直播 · 关注主播的直播排在最前" + if (hasMore) "　↓ 到底自动换一批" else "（已到底）"
+                Log.d(TAG, "直播 ${acc.size} 个，累计 ${adapter.size()}（到底=$exhausted）")
             }
         }.start()
     }

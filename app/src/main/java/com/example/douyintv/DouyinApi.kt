@@ -1132,10 +1132,14 @@ object DouyinApi {
      *   也就没有额外的签名要求。抖音网页版的 live/list、feed/live 等路径全部 404（Janus），
      *   只有这个 webcast 域名通。
      */
-    fun fetchLiveRooms(cookie: String, offset: Int = 0, count: Int = 6): LiveFeedResult {
+    fun fetchLiveRooms(cookie: String, offset: Int = 0, count: Int = 6, channelId: Int = 0): LiveFeedResult {
         lastError = ""
+        // ★ channel_id 是「房间池」选择器（实测）：0 = 默认推荐池（就那几个热门房间，
+        //   翻页大量重复）；1 = 另一批房间（本地门店 / 生活类，实测可翻出 40+ 个不同房间）；
+        //   2 以上返回空。两个池子合起来，直播间数量才不至于只剩 6 个。
         val params = "aid=6383&app_name=douyin_web&live_id=1&device_platform=web" +
-                "&count=$count&offset=$offset"
+                "&count=$count&offset=$offset" +
+                (if (channelId > 0) "&channel_id=$channelId" else "")
         return try {
             val req = Request.Builder()
                 .url(LIVE_FEED_URL + "?" + params)
@@ -1170,24 +1174,23 @@ object DouyinApi {
                 val flv = su?.optJSONObject("flv_pull_url")
                 val hls = su?.optJSONObject("hls_pull_url_map")
                 // 优先默认清晰度，再依次往下降；flv 不行就用 hls（ProgressiveMediaSource 撑不住时留给兜底）
-                val prefer = su?.optString("default_resolution", "") ?: ""
-                val order = listOf(prefer, "FULL_HD1", "HD1", "ORIGION", "SD1", "SD2")
-                    .filter { it.isNotEmpty() }
+                // ★ 清晰度顺序：标清优先。这台盒子只有 1GB 内存，1080p（FULL_HD1
+                //   实测 2.5~4Mbps）常常解不出首帧，表现就是一直「正在连接直播」
+                //   黑屏不动；SD1 只有 0.8Mbps，起播快得多。高清/原画降级成备用线路。
+                val order = listOf("SD1", "SD2", "HD1", "FULL_HD1", "ORIGION")
+                // ★ 线路顺序：同一清晰度先 FLV 再 HLS。FLV 没有 playlist 轮询，起播最快
+                //   （实测 500~600ms）；而池子里 55/60 是 HEVC，FLV 喂进去 150ms 内就会
+                //   PARSING_CONTAINER_UNSUPPORTED，这时立刻掉到同一清晰度的 HLS（.ts 能带
+                //   HEVC，盒子有 OMX.allwinner.video.decoder.hevc）。两条路都留在列表里，
+                //   播放页按首帧看门狗自动往下走。
                 var main = ""
                 val alts = ArrayList<String>()
                 for (k in order) {
-                    val u = flv?.optString(k, "") ?: ""
-                    if (u.isNotEmpty()) {
-                        if (main.isEmpty()) main = u else if (u != main) alts.add(u)
-                    }
-                }
-                if (main.isEmpty()) {
-                    // 极少数房间只给 hls
-                    for (k in order) {
-                        val u = hls?.optString(k, "") ?: ""
-                        if (u.isNotEmpty()) {
-                            if (main.isEmpty()) main = u else if (u != main) alts.add(u)
-                        }
+                    val f = flv?.optString(k, "") ?: ""
+                    val h = hls?.optString(k, "") ?: ""
+                    for (u in listOf(f, h)) {
+                        if (u.isEmpty() || u == main || alts.contains(u)) continue
+                        if (main.isEmpty()) main = u else alts.add(u)
                     }
                 }
                 if (main.isEmpty()) continue
@@ -1221,6 +1224,124 @@ object DouyinApi {
             lastError = "直播列表异常：" + e.javaClass.simpleName
             LiveFeedResult(emptyList(), offset, false)
         }
+    }
+
+    /**
+     * 我关注的主播里**正在直播**的房间（带直连流地址）。
+     *
+     * <h3>为什么直播推荐里看不到关注的主播</h3>
+     * 直播列表走的是 `webcast/feed`（网页版推荐池），它只按热度给陌生人房间，
+     * 跟关注关系没有半点关系 —— 带 Cookie / 不带 Cookie 返回的东西基本一样。
+     * 但「关注列表」接口 `/aweme/v1/web/user/following/list/` 里，每个用户对象
+     * 本身就带 `live_status`（1 = 在播）、`room_id_str`，而且 `room_data` 是一段
+     * JSON 字符串，里面直接有 `stream_url.flv_pull_url` —— 结构和推荐 feed 的房间
+     * 完全同构。所以关注的主播开播了，可以**不签名、不调进房接口**直接拿到流地址。
+     *
+     * 一页 20 人、`max_time` 翻页（实测 37 个关注的人要 2 页，且页间会重复），
+     * 默认最多翻 3 页就收手，够覆盖绝大多数账号。
+     */
+    fun fetchFollowLiveRooms(cookie: String, maxPages: Int = 3): List<LiveRoom> {
+        lastError = ""
+        if (cookie.isEmpty()) return emptyList()
+        var uid = selfUid
+        var sec = selfSecUid
+        if (uid.isBlank() || sec.isBlank()) {
+            val t = fetchSelfId(cookie)
+            if (t != null) {
+                uid = t.first
+                sec = t.second
+            }
+        }
+        if (uid.isBlank() || sec.isBlank()) {
+            lastError = "拿不到自己的 uid/sec_uid"
+            return emptyList()
+        }
+        val out = ArrayList<LiveRoom>()
+        val seenIds = HashSet<String>()
+        var maxTime = 0L
+        for (page in 0 until maxPages) {
+            val params = "device_platform=webapp" +
+                    "&aid=6383" +
+                    "&channel=channel_pc_web" +
+                    "&user_id=$uid" +
+                    "&sec_user_id=$sec" +
+                    "&offset=0" +
+                    "&count=20" +
+                    "&max_time=$maxTime" +
+                    COMMON_TAIL
+            val url = "https://www.douyin.com/aweme/v1/web/user/following/list/?$params" +
+                    "&X-Bogus=" + try { XBogus.generate(params, UA) } catch (e: Exception) { "" }
+            val body = try {
+                val req = Request.Builder().url(url)
+                    .header("User-Agent", UA)
+                    .header("Referer", "https://www.douyin.com/follow")
+                    .header("Cookie", cookie)
+                    .header("Accept", "application/json, text/plain, */*")
+                    .build()
+                val resp = exec(req)
+                if (resp.code() != 200) "" else (resp.body()?.string() ?: "")
+            } catch (e: Exception) {
+                Log.e(TAG, "关注直播列表异常", e)
+                ""
+            }
+            if (body.isEmpty()) break
+            val root = try { JSONObject(body) } catch (e: Exception) { break }
+            val arr = root.optJSONArray("followings") ?: break
+            for (i in 0 until arr.length()) {
+                val u = arr.optJSONObject(i) ?: continue
+                if (u.optInt("live_status", 0) != 1) continue
+                val rdTxt = u.optString("room_data", "")
+                if (rdTxt.isEmpty()) continue
+                val rd = try { JSONObject(rdTxt) } catch (e: Exception) { continue }
+                val roomId = rd.optString("id_str", "").ifEmpty { u.optString("room_id_str", "") }
+                if (roomId.isEmpty() || roomId == "0" || !seenIds.add(roomId)) continue
+                val su = rd.optJSONObject("stream_url") ?: continue
+                val flv = su.optJSONObject("flv_pull_url")
+                val hls = su.optJSONObject("hls_pull_url_map")
+                // ★ 同 feed：标清优先，高清/原画当备用线路（老盒子解不动 1080p）
+                val order = listOf("SD1", "SD2", "HD1", "FULL_HD1", "ORIGION")
+                // ★ 同 feed：HLS 优先（HEVC 流用 FLV 解不出来），FLV 当备用线路
+                var main = ""
+                val alts = ArrayList<String>()
+                for (k in order) {
+                    val f = flv?.optString(k, "") ?: ""
+                    val h = hls?.optString(k, "") ?: ""
+                    for (v in listOf(f, h)) {
+                        if (v.isEmpty() || v == main || alts.contains(v)) continue
+                        if (main.isEmpty()) main = v else alts.add(v)
+                    }
+                }
+                if (main.isEmpty()) continue
+                var avatar = ""
+                val al = u.optJSONObject("avatar_thumb")?.optJSONArray("url_list")
+                if (al != null && al.length() > 0) avatar = al.optString(0, "")
+                var cover = ""
+                val cl = rd.optJSONObject("cover")?.optJSONArray("url_list")
+                if (cl != null && cl.length() > 0) cover = cl.optString(0, "")
+                var title = rd.optString("title", "")
+                if (title.isEmpty()) title = u.optString("signature", "")
+                val ew = su.optJSONObject("extra")?.optInt("width", 0) ?: 0
+                val eh = su.optJSONObject("extra")?.optInt("height", 0) ?: 0
+                out.add(
+                    LiveRoom(
+                        roomId = roomId,
+                        title = title,
+                        nickname = u.optString("nickname", ""),
+                        avatarUrl = avatar,
+                        coverUrl = cover,
+                        userCount = rd.optInt("user_count", 0),
+                        flvUrl = main,
+                        altUrls = alts,
+                        isPortrait = if (eh > 0 && ew > 0) eh > ew else false
+                    )
+                )
+            }
+            val mt = root.optLong("max_time", 0L)
+            if (!root.optBoolean("has_more", false) || mt <= 0L || mt == maxTime) break
+            maxTime = mt
+        }
+        Log.d(TAG, "✓ 关注主播在播 " + out.size + " 个")
+        return out
     }
 
     private const val SUG_URL = "https://www.douyin.com/aweme/v1/web/search/sug/"

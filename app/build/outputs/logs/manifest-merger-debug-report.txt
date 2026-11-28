@@ -17,6 +17,7 @@ INJECTED from E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:2:1-
 INJECTED from E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:2:1-120:12
 MERGED from [androidx.multidex:multidex:2.0.1] E:\.gradle\caches\8.11.1\transforms\f1f6c03f08af4bdf627009079bb8c33a\transformed\multidex-2.0.1\AndroidManifest.xml:17:1-22:12
 MERGED from [androidx.recyclerview:recyclerview:1.0.0] E:\.gradle\caches\8.11.1\transforms\3d64e393b0785e19d01e3cb33233ab00\transformed\recyclerview-1.0.0\AndroidManifest.xml:17:1-22:12
+MERGED from [com.google.android.exoplayer:exoplayer-hls:2.18.1] E:\.gradle\caches\8.11.1\transforms\f8456985169ee70d300f74f04b0fec99\transformed\exoplayer-hls-2.18.1\AndroidManifest.xml:17:1-24:12
 MERGED from [com.google.android.exoplayer:exoplayer-core:2.18.1] E:\.gradle\caches\8.11.1\transforms\e1a23f3fbe1005213d7de38bc35eae72\transformed\exoplayer-core-2.18.1\AndroidManifest.xml:17:1-26:12
 MERGED from [com.google.android.exoplayer:extension-okhttp:2.18.1] E:\.gradle\caches\8.11.1\transforms\25516ada388e1d05c3bbad00f3fa81a9\transformed\extension-okhttp-2.18.1\AndroidManifest.xml:17:1-24:12
 MERGED from [tv.danmaku.ijk.media:ijkplayer-java:0.8.8] E:\.gradle\caches\8.11.1\transforms\856af4d1f67ed705ea081f0d71b22219\transformed\ijkplayer-java-0.8.8\AndroidManifest.xml:2:1-9:12
@@ -95,6 +96,8 @@ MERGED from [androidx.multidex:multidex:2.0.1] E:\.gradle\caches\8.11.1\transfor
 MERGED from [androidx.multidex:multidex:2.0.1] E:\.gradle\caches\8.11.1\transforms\f1f6c03f08af4bdf627009079bb8c33a\transformed\multidex-2.0.1\AndroidManifest.xml:20:5-43
 MERGED from [androidx.recyclerview:recyclerview:1.0.0] E:\.gradle\caches\8.11.1\transforms\3d64e393b0785e19d01e3cb33233ab00\transformed\recyclerview-1.0.0\AndroidManifest.xml:20:5-44
 MERGED from [androidx.recyclerview:recyclerview:1.0.0] E:\.gradle\caches\8.11.1\transforms\3d64e393b0785e19d01e3cb33233ab00\transformed\recyclerview-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [com.google.android.exoplayer:exoplayer-hls:2.18.1] E:\.gradle\caches\8.11.1\transforms\f8456985169ee70d300f74f04b0fec99\transformed\exoplayer-hls-2.18.1\AndroidManifest.xml:20:5-22:41
+MERGED from [com.google.android.exoplayer:exoplayer-hls:2.18.1] E:\.gradle\caches\8.11.1\transforms\f8456985169ee70d300f74f04b0fec99\transformed\exoplayer-hls-2.18.1\AndroidManifest.xml:20:5-22:41
 MERGED from [com.google.android.exoplayer:exoplayer-core:2.18.1] E:\.gradle\caches\8.11.1\transforms\e1a23f3fbe1005213d7de38bc35eae72\transformed\exoplayer-core-2.18.1\AndroidManifest.xml:20:5-22:41
 MERGED from [com.google.android.exoplayer:exoplayer-core:2.18.1] E:\.gradle\caches\8.11.1\transforms\e1a23f3fbe1005213d7de38bc35eae72\transformed\exoplayer-core-2.18.1\AndroidManifest.xml:20:5-22:41
 MERGED from [com.google.android.exoplayer:extension-okhttp:2.18.1] E:\.gradle\caches\8.11.1\transforms\25516ada388e1d05c3bbad00f3fa81a9\transformed\extension-okhttp-2.18.1\AndroidManifest.xml:20:5-22:41

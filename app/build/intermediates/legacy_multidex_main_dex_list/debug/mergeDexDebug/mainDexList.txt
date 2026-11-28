@@ -264,6 +264,12 @@ com/google/android/exoplayer2/source/SampleStream$ReadDataResult.class
 com/google/android/exoplayer2/source/SampleStream$ReadFlags.class
 com/google/android/exoplayer2/source/ads/AdPlaybackState$AdState.class
 com/google/android/exoplayer2/source/ads/AdsMediaSource$AdLoadException$Type.class
+com/google/android/exoplayer2/source/hls/HlsMediaChunk.class
+com/google/android/exoplayer2/source/hls/HlsMediaSource$MetadataType.class
+com/google/android/exoplayer2/source/hls/HlsSampleStreamWrapper.class
+com/google/android/exoplayer2/source/hls/WebvttExtractor.class
+com/google/android/exoplayer2/source/hls/playlist/HlsMediaPlaylist$PlaylistType.class
+com/google/android/exoplayer2/source/hls/playlist/HlsPlaylistParser$LineIterator.class
 com/google/android/exoplayer2/text/Cue$AnchorType.class
 com/google/android/exoplayer2/text/Cue$Builder.class
 com/google/android/exoplayer2/text/Cue$LineType.class

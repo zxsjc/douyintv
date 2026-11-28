@@ -98,6 +98,8 @@ dependencies {
     //   2.x API：MediaItem + SimpleExoPlayer + setVideoSurface（同步绑定）
     //   替代原先的 r1.5（SampleSource + MSG_SET_SURFACE 异步消息，Mali450 上不稳）
     implementation 'com.google.android.exoplayer:exoplayer-core:2.18.1'
+    // ★ 2.42：直播多数是 HEVC，FLV 解不了 → 走 HLS（exoplayer-hls 才带 HlsMediaSource）
+    implementation 'com.google.android.exoplayer:exoplayer-hls:2.18.1'
     // ★ 用 OkHttp 作 Exo 的数据源 ★
     //   Exo 默认 HttpURLConnection 会用系统 DNS：盒子上 IPv6 黑洞时，播放请求会一直
     //   卡在 IPv6 上（其它接口已经靠 DouyinApi 的 IPv4 过滤 DNS 恢复，播放器走的是
@@ -194,7 +196,7 @@ tasks.register('writeVersionJson') {
                 }
                 def out = heads ?: bullets
                 def sb = new StringBuilder()
-                for (int i = 0; i < out.size() && i < 7; i++) {
+                for (int i = 0; i < out.size() && i < 11; i++) {
                     def t = out[i]
                     if (t.length() > 80) t = t.substring(0, 80) + '…'
                     sb.append("${i + 1}. ${t}\n")
