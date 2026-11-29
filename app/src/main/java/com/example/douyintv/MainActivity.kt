@@ -93,8 +93,10 @@ class MainActivity : Activity() {
     // ================================================================
     // 频道定义
     // ================================================================
-    /** ★ 2.42：关注流频道整条下线 —— 「关注」改成入口（原来是「我的关注」作者列表），
-     *  频道只剩「推荐」与新增的「直播」。 */
+    /** ★ 2.42：关注流频道整条下线 —— 「关注」改成入口（原来是「我的关注」作者列表）。
+     * ★ 2.45：精选频道整条下线 —— 官方精选接口（module/feed）恒被网关拦截
+     *   （返回伪装 404 "Unsupported path(Janus)"），WebView 桥也无法稳定出流，
+     *   按需求整体删除。频道现为「推荐 / 直播」。 */
     private val LIVE_TAB = "直播"
 
     /** 自动刷新周期（5 分钟） */
@@ -557,7 +559,7 @@ class MainActivity : Activity() {
     private var exitArmedAt = 0L
     private val EXIT_WINDOW_MS = 2200L
 
-    /** 把焦点交回当前频道标签（关注 / 推荐）—— 从列表里"一键回频道栏"靠它 */
+    /** 把焦点交回当前频道标签（推荐 / 直播）—— 从列表里"一键回频道栏"靠它 */
     private fun focusCurrentChannel(): Boolean {
         val idx = TAB_NAMES.indexOf(activeCategory)
         val v = tabViews.getOrNull(if (idx >= 0) idx else 0)
@@ -701,13 +703,14 @@ class MainActivity : Activity() {
                 val total = layoutManager.itemCount
                 val last = layoutManager.findLastVisibleItemPosition()
                 if (!hasMore || loading || total <= 0 || last < total - 3) return
-                // 直播频道 → 直播列表翻页；推荐频道 → 推荐流翻页
-                if (activeCategory == LIVE_TAB) {
-                    // ★ 直播：必须是真的往下滚（dy>0）且没超过页数上限才续拉
-                    //   6 个房间一屏放得下，若只看「最后可见」会一进来就无限自拉。
-                    if (dy > 0 && LivePager.hasMore) loadLiveRooms(reset = false)
-                } else {
-                    loadFeed(NAV_RECOMMEND, reset = false)
+                // 直播 → 直播列表翻页；推荐 → 推荐流翻页
+                when (activeCategory) {
+                    LIVE_TAB -> {
+                        // ★ 直播：必须是真的往下滚（dy>0）且没超过页数上限才续拉
+                        //   6 个房间一屏放得下，若只看「最后可见」会一进来就无限自拉。
+                        if (dy > 0 && LivePager.hasMore) loadLiveRooms(reset = false)
+                    }
+                    else -> loadFeed(NAV_RECOMMEND, reset = false)
                 }
             }
         })
@@ -799,8 +802,10 @@ class MainActivity : Activity() {
         activeCategory = name
         markCategorySelected()
         tvSectionTitle.text = name   // ★ 顶栏标题随频道切换
-        if (name == LIVE_TAB) loadLiveRooms(reset = true)
-        else loadFeed(NAV_RECOMMEND, reset = true)
+        when (name) {
+            LIVE_TAB -> loadLiveRooms(reset = true)
+            else -> loadFeed(NAV_RECOMMEND, reset = true)
+        }
         // ★ 点完标签不要抢焦点 ★
         //   以前这里会把焦点直接塞给第一张卡片：用户按一下 OK 选频道的瞬间焦点就跳走，
         //   紧接着快速按方向键时焦点已在网格里乱跑，甚至一路甩到左侧图标上。
@@ -834,8 +839,10 @@ class MainActivity : Activity() {
      */
     private fun refreshChannel(nextBatch: Boolean, silent: Boolean = false) {
         if (!uiReady || loading) return
-        if (activeCategory == LIVE_TAB) loadLiveRooms(reset = true)
-        else loadFeed(NAV_RECOMMEND, reset = true)
+        when (activeCategory) {
+            LIVE_TAB -> loadLiveRooms(reset = true)
+            else -> loadFeed(NAV_RECOMMEND, reset = true)
+        }
         try { gridView.scrollToPosition(0) } catch (_: Throwable) {}
         if (!silent) {
             tvHint.text = "正在换一批…"
@@ -883,8 +890,10 @@ class MainActivity : Activity() {
      *   默认频道固定走推荐流，不再有 follow 分支。
      */
     private fun loadDefaultChannel(reset: Boolean) {
-        if (activeCategory == LIVE_TAB) loadLiveRooms(reset = reset)
-        else loadFeed(NAV_RECOMMEND, reset = reset)
+        when (activeCategory) {
+            LIVE_TAB -> loadLiveRooms(reset = reset)
+            else -> loadFeed(NAV_RECOMMEND, reset = reset)
+        }
     }
 
     /**
@@ -902,7 +911,10 @@ class MainActivity : Activity() {
         val dead = items.filter { LivePager.isBad(it.awemeId) }
         if (dead.isNotEmpty()) {
             items.removeAll(dead)
-            adapter.replaceAll(items)
+            // ★ adapter.items 与 items 是同一个实例。replaceAll 内部会先 items.clear()，
+            //   若直接把 items 当 newItems 传进去，等于清空后才遍历，整个网格会变空。
+            //   必须传一个快照副本，让 clear 只作用于适配器内部那份、再从副本读回。
+            adapter.replaceAll(ArrayList(items))
             tvCount.text = "共 ${adapter.size()} 个直播间"
             Log.d(TAG, "直播网格撤掉 ${dead.size} 个播不了的房间，剩 ${adapter.size()}")
         }
@@ -915,7 +927,8 @@ class MainActivity : Activity() {
             extra.add(r)
         }
         if (extra.isEmpty()) return
-        items.addAll(extra)
+        // adapter.items 就是 items 本身，append() 内部会把 extra 写进这份共享列表并通知刷新。
+        // 不能再 items.addAll(extra)：那会让同一批房间进列表两次。
         adapter.append(extra)
         tvCount.text = "共 ${adapter.size()} 个直播间"
         Log.d(TAG, "直播网格同步播放页续拉的 ${extra.size} 个，累计 ${adapter.size()}")
@@ -926,7 +939,8 @@ class MainActivity : Activity() {
         loading = true
         if (reset) {
             items.clear()
-            adapter.replaceAll(items)
+            // 传快照副本：replaceAll 会 clear 共享列表，传 items 自身等于清空后遍历空串。
+            adapter.replaceAll(ArrayList(items))
             LivePager.reset()
             hasMore = true
             showPlaceholder("正在加载直播…", loading = true, showRetry = false)
@@ -944,8 +958,12 @@ class MainActivity : Activity() {
             var fetchErr: String? = null
             var exhausted = false
             var rounds = 0
+            // ★ 2.43 首屏：firstBatch 把「关注主播 + 推荐池首批」合并成一批，只并发探测一次，
+            //   比旧版串行拉 4 批各探一次快得多，且关注主播必定排在最前。
+            var first = true
             while (true) {
-                val b = LivePager.next(cookie)
+                val b = if (reset && first) LivePager.firstBatch(cookie) else LivePager.next(cookie)
+                first = false
                 if (b.items.isEmpty()) {
                     fetchErr = b.error
                     exhausted = b.exhausted
@@ -955,9 +973,9 @@ class MainActivity : Activity() {
                 for (r in b.items) if (!LivePager.isBad(r.awemeId)) acc.add(r)
                 rounds++
                 if (!reset) break                     // 续拉：一批就够
-                if (acc.size >= 18) break             // 首屏够铺满 4 行
+                if (acc.size >= 12) break             // 首屏够铺满 2 行即可（探测严格，宁可先给少的能播房间）
                 if (!LivePager.hasMore) break
-                if (rounds >= 4) break                // 最多 4 批，别让用户等太久
+                if (rounds >= 3) break                // 最多补 3 批，别让用户等太久
             }
             handler.post {
                 if (gen != loadGen) return@post
@@ -1170,7 +1188,7 @@ class MainActivity : Activity() {
                         gridView.visibility = View.VISIBLE
                         gridView.post {
                 // 焦点落到第一张卡（否则遥控器按方向键前没有任何焦点高亮）
-                val first = layoutManager?.findViewByPosition(0)
+                val first = layoutManager.findViewByPosition(0)
                 if (first != null) first.requestFocus() else gridView.requestFocus()
             }
                         return true

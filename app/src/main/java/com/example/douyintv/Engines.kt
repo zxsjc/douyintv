@@ -88,6 +88,17 @@ interface VideoEngine {
     fun setVideoAspect(w: Int, h: Int) {}
 
     /**
+     * ★ 2.45 锁屏后台播放：只解绑视频层，音频继续播。
+     * 锁屏 / 退后台时 Surface 会被系统销毁——释放引擎音频就断了；
+     * 不解绑则 native 渲染线程继续撞已失效的 Surface。解绑后：
+     * IJK / 系统 MediaPlayer 只出声（视频帧丢弃），Exo 自管 Surface 无需处理。
+     */
+    fun detachSurface() {}
+
+    /** 回到前台后重新绑定视频层（与 detachSurface 成对使用） */
+    fun attachSurface(h: SurfaceHolder?) {}
+
+    /**
      * 当前实际用的解码方式（诊断用，屏幕上直接显示）。
      * 这台电视的真问题就在这：Cortex-A7 单核太弱，一旦回落软解，
      * 540p@30fps 必然丢帧落后 → 卡 + 音画不同步。
@@ -677,6 +688,16 @@ class IjkEngine(private val headers: Map<String, String>) : VideoEngine {
     override fun pause() { player?.pause() }
     override fun isPlaying() = player?.isPlaying == true
 
+    /** ★ 2.45 锁屏后台播放：解绑视频层（只出声），不 stop / 不 release */
+    override fun detachSurface() {
+        try { player?.setDisplay(null) } catch (_: Exception) {}
+    }
+
+    /** 回前台重新绑定视频层，画面恢复渲染，播放不中断 */
+    override fun attachSurface(h: SurfaceHolder?) {
+        try { player?.setDisplay(h) } catch (_: Exception) {}
+    }
+
     override fun setSpeed(speed: Float) {
         try { player?.setSpeed(speed) } catch (_: Exception) {}
     }
@@ -798,6 +819,16 @@ class SystemEngine(private val ctx: Context, private val headers: Map<String, St
     override fun start() { player?.start() }
     override fun pause() { try { player?.pause() } catch (_: Exception) {} }
     override fun isPlaying() = try { player?.isPlaying == true } catch (_: Exception) { false }
+
+    /** ★ 2.45 锁屏后台播放：解绑视频层（只出声），不 stop / 不 release */
+    override fun detachSurface() {
+        try { player?.setDisplay(null) } catch (_: Exception) {}
+    }
+
+    /** 回前台重新绑定视频层，画面恢复渲染，播放不中断 */
+    override fun attachSurface(h: SurfaceHolder?) {
+        try { player?.setDisplay(h) } catch (_: Exception) {}
+    }
     override fun seekTo(ms: Long) { try { player?.seekTo(ms.toInt()) } catch (_: Exception) {} }
     override fun position() = try { player?.currentPosition?.toLong() ?: 0L } catch (_: Exception) { 0L }
     override fun duration() =

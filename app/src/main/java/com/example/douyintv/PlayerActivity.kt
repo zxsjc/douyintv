@@ -126,6 +126,8 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback, VideoEngine.Listener,
     private var loadingMore = false
 
     private var holderReady: SurfaceHolder? = null
+    /** ★ 2.45 锁屏后台播放：Surface 因锁屏被销毁时是否走了「解绑保音频」路径 */
+    private var bgDetached = false
     private var lastVw = 0
     /** 当前视频是否已 prepare 成功 —— 用于区分「首次起播」与「Surface 重建仅重绑」 */
     private var preparedOnce = false
@@ -2094,12 +2096,17 @@ private fun cur(): DouyinApi.VideoItem? {
     override fun surfaceCreated(h: SurfaceHolder) {
         holderReady = h
         val e = currentEngine()
-        if (preparedOnce && e is ExoEngine) {
-            // ★ Surface 因比例容器调整尺寸而重建 ★
-            //   ExoEngine 用 setVideoSurfaceHolder 托管 Surface，重新绑定即恢复画面；
-            //   不重新 prepare → 视频不会从头重播、不闪。
+        if (preparedOnce && (e is ExoEngine || bgDetached)) {
+            // ★ Surface 重建 → 仅重新绑定（不重播）★
+            //   Exo：setVideoSurfaceHolder 托管，重新赋值即恢复画面；
+            //   IJK / 系统（锁屏后台播放路径）：attachSurface 把新 Surface
+            //   重新 setDisplay 给还在播放的实例，画面恢复渲染、播放不中断。
             Log.d(TAG, "Surface 重建 → 仅重新绑定（不重播）")
             e.holder = h
+            if (bgDetached) {
+                bgDetached = false
+                e.attachSurface(h)
+            }
         } else {
             playCurrent()
         }
@@ -2120,16 +2127,31 @@ private fun cur(): DouyinApi.VideoItem? {
     override fun surfaceDestroyed(h: SurfaceHolder) {
         playToken++
         val e = currentEngine()
+        holderReady = null
+        // ★ 清掉上一帧引用，防止 surface 被销毁后仍有残留画面
+        lastVw = 0
+        lastVh = 0
+        // ★ 2.45 锁屏后台播放 ★
+        //   按电源键锁屏 / 按 HOME 键都会走到这里。旧行为对非 Exo 引擎直接
+        //   release → 音频一起断掉，「锁屏听声音」无从谈起。
+        //   现在只解绑视频层（IJK / 系统 MediaPlayer 继续解码出声，视频帧丢弃），
+        //   回前台 surfaceCreated 里重新绑定，播放全程不中断。
+        //   Exo 用 setVideoSurfaceHolder 自管 Surface，无需额外处理。
+        if (Prefs.getBgPlay(this) && !isFinishing && !restarting && preparedOnce) {
+            bgDetached = true
+            if (e !is ExoEngine) {
+                try { e.detachSurface() } catch (_: Throwable) {}
+            }
+            Log.d(TAG, "Surface 销毁（后台播放）→ 仅解绑视频层，音频继续")
+            return
+        }
+        bgDetached = false
         // ★ ExoEngine 用 setVideoSurfaceHolder 托管 Surface：销毁时它自行解绑，
         //   这里不能 release —— 否则比例容器调整尺寸时会整段重播。
         //   IJK / 系统播放器不托管，销毁时必须释放，否则持有无效 Surface 会崩。
         if (e !is ExoEngine) {
             try { e.release() } catch (_: Exception) {}
         }
-        holderReady = null
-        // ★ 清掉上一帧引用，防止 surface 被销毁后仍有残留画面
-        lastVw = 0
-        lastVh = 0
     }
 
     // ---------------- 共用操作 ----------------
@@ -2186,8 +2208,7 @@ private fun cur(): DouyinApi.VideoItem? {
             ivPause.text = "❚❚"
             ivPause.visibility = View.VISIBLE
         } else {
-            // ★ 上一次是「加载失败」→ 这次按 OK 当作重试：重新取地址再播 ★
-            val status = tvStatus.text?.toString() ?: ""
+            // ★ 上一次是「加载失败」→ 这次按 OK 当作重试：重新起播 ★
             e.start()
             paused = false                // ★ 播放 → 控制栏到点自动隐藏
             ivPause.text = "▶"
@@ -2278,6 +2299,13 @@ private fun cur(): DouyinApi.VideoItem? {
     override fun onPause() {
         handler.removeCallbacks(perfTick)
         super.onPause()
+        // ★ 2.45 锁屏后台播放 ★
+        //   按「返回」以外的途径离开前台（电源键锁屏 / HOME 键 / 被其它页面覆盖）
+        //   且开关打开时：不暂停引擎，音频继续 —— 前台 PlayService +
+        //   PartialWakeLock 负责保进程、保 CPU。Surface 的销毁/重建由
+        //   surfaceDestroyed / surfaceCreated 的「解绑-重绑」路径处理。
+        //   只有真正退出（isFinishing）或开关关闭时才走旧的暂停逻辑。
+        if (Prefs.getBgPlay(this) && !isFinishing && !restarting) return
         try { currentEngine().pause() } catch (_: Exception) {}
         paused = true           // ★ 离开前台 → 暂停态，控制栏保持可见
         showControls()

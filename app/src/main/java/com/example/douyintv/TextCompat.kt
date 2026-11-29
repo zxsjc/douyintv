@@ -65,17 +65,21 @@ object TextCompat {
      * 判据是"已知 4.2 字体覆盖区间"，宁可放过几个、不可误杀常用的中文与符号。
      */
     private fun renderable(cp: Int): Boolean {
-        // 1) 基础平面内一定有字形的范围 —— 直接放行，快速返回
-        //    ASCII / 拉丁 / 中文 / 日文假名 / 全角符号 / 常用标点 等
-        if (cp <= 0x2FFF) return true               // 含 ASCII、拉丁扩展、希腊、CJK 部首、假名
-        if (cp >= 0x3000 && cp <= 0x303F) return true   // CJK 标点（、。「」等）
-        if (cp >= 0x3040 && cp <= 0x30FF) return true   // 假名
-        if (cp >= 0x4E00 && cp <= 0x9FFF) return true   // CJK 统一表意文字（汉字主体）
-        if (cp >= 0xFF00 && cp <= 0xFFEF) return true   // 全角/半角形式
+        // ★ 判断顺序很关键：先把「无字形」的符号挡掉，再放行基础平面。
+        //   旧版把 `cp <= 0x2FFF` 放在最前面无条件放行，导致下面 0x2600..0x27BF、
+        //   0x200D 这几条落在 0x2FFF 以内的屏蔽规则永远走不到（天气/星座/ZWJ 全变豆腐块）。
 
-        // 2) 常见且 4.2 有字形的符号：几何图形 ★♥♫ 等（U+2190–U+25FF 的子集）
-        //    实测 4.2 上 ★(U+2605) ♥(U+2665) ♦ ♣ ♠ 等有字形，
-        //    但同一区段的天气/星座符号没有 —— 只放行确认有的这些。
+        // 1) 补充平面 emoji —— 4.2 字体必然没有，画成方块
+        if (cp in 0x1F300..0x1F9FF) return false   // 表情、手势、交通、旗帜
+        if (cp in 0x1F000..0x1F2FF) return false   // 麻将/扑克/封装符号
+        if (cp in 0x1F1E6..0x1F1FF) return false   // 区域指示符（国旗）
+
+        // 2) 无独立字形的格式符 —— 必须早于「基础平面放行」
+        if (cp == 0x200D) return false             // 零宽连接符（组合 emoji 用）
+        if (cp in 0xFE00..0xFE0F) return false     // 变体选择符
+
+        // 3) 常见且 4.2 有字形的符号白名单（★♥♪✓ 等）。
+        //    它们落在 0x2600..0x27BF 区间里，必须先于下面的「装饰符屏蔽」判断。
         when (cp) {
             0x25A0, 0x25A1,             // ■ □
             0x25B2, 0x25B3,             // ▲ △
@@ -94,16 +98,20 @@ object TextCompat {
         }
         if (cp in 0x25A0..0x25FF) return true   // 几何图形区（方块/三角/圆）
 
-        // 3) 明确不可显示的区段 —— 这些是 emoji 主战场，4.2 必然画成方块
-        if (cp in 0x1F300..0x1F9FF) return false   // 表情、手势、交通、旗帜（补充平面）
-        if (cp in 0x1F000..0x1F2FF) return false   // 麻将/扑克/封装符号
-        if (cp in 0x2600..0x27BF) return false     // 杂项符号与装饰符（天气、星座、箭饰）
-        if (cp in 0x2B00..0x2BFF) return false     // 杂项符号与箭头
-        if (cp in 0xFE00..0xFE0F) return false     // 变体选择符（无独立字形）
-        if (cp == 0x200D) return false             // 零宽连接符（组合 emoji 用）
-        if (cp in 0x1F1E6..0x1F1FF) return false   // 区域指示符（国旗）
+        // 4) 明确不可显示的 BMP 符号区 —— 天气 ☀、星座 ♈、箭饰等，4.2 画成方块。
+        //    这些码点都 < 0x2FFF，必须放在「基础平面放行」之前。
+        if (cp in 0x2600..0x27BF) return false
+        if (cp in 0x2B00..0x2BFF) return false
 
-        // 4) 其余：默认放行（宁可显示不确定的字形，也不误删正文）
+        // 5) 基础平面内一定有字形的范围 —— 直接放行，快速返回
+        //    ASCII / 拉丁 / 中文部首 / 假名 / 全角符号 / 常用标点 等
+        if (cp <= 0x2FFF) return true               // 含 ASCII、拉丁扩展、希腊、CJK 部首、假名
+        if (cp >= 0x3000 && cp <= 0x303F) return true   // CJK 标点（、。「」等）
+        if (cp >= 0x3040 && cp <= 0x30FF) return true   // 假名
+        if (cp >= 0x4E00 && cp <= 0x9FFF) return true   // CJK 统一表意文字（汉字主体）
+        if (cp >= 0xFF00 && cp <= 0xFFEF) return true   // 全角/半角形式
+
+        // 6) 其余：默认放行（宁可显示不确定的字形，也不误删正文）
         return true
     }
 

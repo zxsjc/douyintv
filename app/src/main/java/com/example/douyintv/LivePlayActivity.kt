@@ -72,6 +72,9 @@ class LivePlayActivity : Activity() {
          * 编码解不动，再等只会让用户盯着黑屏。
          */
         private const val CONNECT_BUDGET_MS = 3000L
+        /** ★ 按线路类型的首帧预算：FLV/H.264 秒播给短预算，HLS 的 playlist+分片要更久 */
+        private const val FLV_FIRST_FRAME_MS = 2500L
+        private const val HLS_FIRST_FRAME_MS = 5000L
         /** 预算检查间隔（200ms，最多超 0.2 秒，肉眼无感） */
         private const val CONNECT_TICK_MS = 200L
         /** 起播后数据头已到、只差渲染时的额外宽限 */
@@ -119,6 +122,9 @@ class LivePlayActivity : Activity() {
     private lateinit var tvMeta: TextView
     private lateinit var tvStatus: TextView
     private lateinit var switchCover: View
+    /** ★ 2.45.1 顶部信息栏（标题+直播中）与底部按键提示：显示 2 秒后自动隐藏 */
+    private lateinit var liveTopBar: View
+    private lateinit var liveHint: View
 
     private val handler = Handler(Looper.getMainLooper())
     private var player: SimpleExoPlayer? = null
@@ -146,6 +152,8 @@ class LivePlayActivity : Activity() {
     private var bufferingSince = 0L
     /** 当前房间开始连接的时刻（房间级预算的起点，换线不重置） */
     private var connectStartedAt = 0L
+    /** ★ 语音房（只有音轨、无视频轨）：已确认在播，首帧看门狗不该把它当超时跳过 */
+    private var audioOnly = false
     /** 连续查到几次整屏全黑 */
     private var blackHits = 0
     /** PixelCopy 在这台机器上不可用（老 ROM / 安全图层）时不要再试 */
@@ -163,6 +171,36 @@ class LivePlayActivity : Activity() {
      */
     private var roomDead = false
 
+    /**
+     * ★ 房间代际：每次真正切房 / 重播（[playRoom]）就 +1。
+     * 网络回调、延时提示这类异步任务在发起时记下当时的代际，执行时若发现已变，
+     * 说明用户已经切到别的房间（或当前房间已判死），结果必须丢弃 ——
+     * 否则就会出现「旧回调把新房间的 index 改回去」「旧提示盖掉新房间的连接中」。
+     */
+    private var roomGen = 0
+
+    /** 当前线路的首帧预算（startPlay 按 FLV/HLS 设定；看门狗据此判断超时） */
+    private var lineBudgetMs = CONNECT_BUDGET_MS
+
+    /**
+     * ★ 换线路回调具名化：onFail 里原本是匿名 postDelayed，判死时只能用
+     * removeCallbacksAndMessages(null) 这颗「核弹」一并清掉，结果把在途的
+     * 「加载更多」回调也杀掉，导致 loadingMore 永久卡在 true。
+     * 具名后判死只需精确移除这一个，其它在途任务不受影响。
+     */
+    private var pendingNextUrl = false
+    private val urlSwitchRunnable = Runnable {
+        if (finished || roomDead) return@Runnable
+        softRecover = 0
+        if (pendingNextUrl && urlIndex > 0) Log.d(TAG, "跳过本线路剩余重试")
+        urlIndex++
+        if (urlIndex >= urls.size) {
+            giveUpCurrent()
+            return@Runnable
+        }
+        startPlay()
+    }
+
     /** 直播专用客户端：死链 4 秒就断，免得用户在别的线路干等 8 秒 */
     private val liveHttp by lazy {
         DouyinApi.httpClient().newBuilder()
@@ -172,20 +210,30 @@ class LivePlayActivity : Activity() {
     }
 
     /**
-     * ★ 连接预算看门狗：这个房间从开始连到出画面必须落在 [CONNECT_BUDGET_MS] 内。
-     * 超时说明它播不了 —— 直接拉黑 + 跳下一个，不再反复 startPlay、不再黑屏干等。
+     * ★ 首帧看门狗（2.43）：按**当前线路类型**给预算 —— FLV/H.264 秒播，2.5 秒还没出
+     *   画面基本就是死链；HLS 要走 playlist + 分片，给 5 秒，避免把本来能播的 HLS 误杀。
+     *   预算随每次换线在 [startPlay] 里重设（[lineBudgetMs]），计时起点是该线路起播时刻
+     *   [urlStartedAt]（换线会更新），所以每条线路都有完整的一轮机会。
      */
     private val connectWatch = object : Runnable {
         override fun run() {
-            if (finished || firstFrame) return
-            val used = SystemClock.uptimeMillis() - connectStartedAt
-            if (used >= CONNECT_BUDGET_MS) {
+            // 语音房已确认在播（只是没画面），不该被首帧预算当超时跳过
+            if (finished || firstFrame || roomDead || audioOnly) return
+            val used = SystemClock.uptimeMillis() - urlStartedAt
+            if (used >= lineBudgetMs) {
                 Log.w(
                     TAG,
-                    "直播连接超时 ${used}ms（线路${urlIndex + 1}/${urls.size}，" +
-                        "房间${index + 1}/${rooms.size}）→ 跳过"
+                    "直播首帧超时 ${used}ms/${lineBudgetMs}ms（线路${urlIndex + 1}/${urls.size}，" +
+                        "房间${index + 1}/${rooms.size}）→ 换线/跳过"
                 )
-                onConnectTimeout()
+                // 还有备用线路就换下一条，而不是直接判死整个房间
+                if (urlIndex < urls.size - 1) {
+                    pendingNextUrl = true
+                    handler.removeCallbacks(urlSwitchRunnable)
+                    urlSwitchRunnable.run()
+                } else {
+                    onConnectTimeout()
+                }
                 return
             }
             handler.postDelayed(this, CONNECT_TICK_MS)
@@ -265,12 +313,21 @@ class LivePlayActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_live)
 
+        // ★ 2.45 锁屏后台播放：拉起前台服务（保进程）+ PartialWakeLock（保 CPU），
+        //   锁屏后直播间声音继续；退出直播页时在 onDestroy 里 stopService。
+        try {
+            val si = Intent(this, PlayService::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(si) else startService(si)
+        } catch (_: Throwable) {}
+
         aspectFrame = findViewById(R.id.liveAspectFrame) as AspectFrame
         surfaceView = findViewById(R.id.liveSurface) as SurfaceView
         tvTitle = findViewById(R.id.liveTitle) as TextView
         tvMeta = findViewById(R.id.liveMeta) as TextView
         tvStatus = findViewById(R.id.liveStatus) as TextView
         switchCover = findViewById(R.id.liveCover)
+        liveTopBar = findViewById(R.id.liveTopBar)
+        liveHint = findViewById(R.id.liveHint)
 
         val id = intent.getStringExtra("id") ?: ""
         val bus = try { FeedBus.peek() } catch (_: Throwable) { null }
@@ -288,6 +345,7 @@ class LivePlayActivity : Activity() {
             val author = intent.getStringExtra("author") ?: ""
             tvTitle.text = TextCompat.forTv(title)
             tvMeta.text = if (author.isBlank()) "直播中" else TextCompat.forTv("直播中 · $author")
+            showOverlaysThenHide()   // ★ 提示信息 2 秒后自动隐藏
             val portrait = intent.getBooleanExtra("portrait", false)
             aspectFrame.aspectRatio = if (portrait) 9f / 16f else 16f / 9f
             urls.clear()
@@ -305,16 +363,49 @@ class LivePlayActivity : Activity() {
         handler.postDelayed(bufferWatch, TICK_MS)
     }
 
+    /**
+     * ★ 2.45.1 顶部信息（标题 / 直播中角标）与底部按键提示：进直播间 / 换台时显示，
+     * 2 秒后自动隐藏，不再长期遮挡画面。再次换台会重新显示并重置计时。
+     */
+    private val hideLiveOverlays = Runnable {
+        liveTopBar.visibility = View.GONE
+        liveHint.visibility = View.GONE
+    }
+
+    private fun showOverlaysThenHide() {
+        liveTopBar.visibility = View.VISIBLE
+        liveHint.visibility = View.VISIBLE
+        handler.removeCallbacks(hideLiveOverlays)
+        handler.postDelayed(hideLiveOverlays, 2000L)
+    }
+
+    /** 立即隐藏两处提示（并撤销挂起的定时隐藏） */
+    private fun hideOverlaysNow() {
+        handler.removeCallbacks(hideLiveOverlays)
+        liveTopBar.visibility = View.GONE
+        liveHint.visibility = View.GONE
+    }
+
     /** 切到 [rooms] 里当前 index 的那个房间：标题/比例/地址全套重来 */
     private fun playRoom() {
         val room = rooms.getOrNull(index) ?: return
+        // 新的一代房间：所有在途的异步回调（换线 / 加载更多 / 旧提示）携带的旧代际就此作废
+        roomGen++
+        // ★ 探测结论随房间带过来：videoUrl 已是探测选出的最佳线路（H.264 FLV / 可用 HLS），
+        //   所以 urls[0] 直连即可，不必再按原始清晰度顺序逐条试错。
+        if (room.liveCodec.isNotEmpty() || room.liveGrade >= 0) {
+            Log.d(TAG, "探测结论： codec=${room.liveCodec} grade=${room.liveGrade} " +
+                    "首线=" + if (room.videoUrl.contains(".m3u8", true)) "HLS" else "FLV")
+        }
         tvTitle.text = TextCompat.forTv(room.desc.ifEmpty { "直播" })
         tvMeta.text = TextCompat.forTv("直播中 · " + room.author.ifEmpty { "主播" })
+        showOverlaysThenHide()   // ★ 提示信息 2 秒后自动隐藏，不遮挡画面
         // 先按已知朝向摆好比例，避免「先铺满再缩回」；真实尺寸到了会再校正
         aspectFrame.aspectRatio = if (room.isPortrait) 9f / 16f else 16f / 9f
         tvStatus.text = ""
         firstFrame = false
         roomDead = false
+        audioOnly = false
         frameFails = 0
         blackHits = 0
         handler.removeCallbacks(blackWatch)
@@ -387,15 +478,28 @@ class LivePlayActivity : Activity() {
                 }
                 if (state == Player.STATE_READY) {
                     Log.d(TAG, "直播 READY（首帧=$firstFrame）")
-                    // 纯音频房间不会有首帧回调，READY 之后再给一秒就撤罩
                     if (!firstFrame) {
+                        // ★ 2.43：READY 后延迟二次确认 —— 语音房无视频轨，永远不触发首帧回调；
+                        //   但 READY 瞬间 videoFormat 也可能短暂为 null，所以等 1 秒再判，
+                        //   避免把正常视频房误判成语音房。
+                        val gen = roomGen
                         handler.postDelayed({
-                            if (finished || firstFrame) return@postDelayed
-                            if (player?.isPlaying == true) {
+                            if (finished || firstFrame || roomDead || gen != roomGen) return@postDelayed
+                            val p = player
+                            if (p == null || !p.isPlaying) return@postDelayed
+                            if (p.videoFormat == null) {
+                                // 确认语音房：只有声音，保留状态文字、停掉首帧看门狗（别当超时跳过）
+                                audioOnly = true
+                                handler.removeCallbacks(connectWatch)
+                                setStatus("这个直播间只有声音，没有画面　按 ↑↓ 换下一个")
+                                hideCover()
+                                Log.d(TAG, "语音房：无视频轨，提示「只有声音」，取消首帧看门狗")
+                            } else {
+                                // 视频轨已就绪但首帧稍慢：撤罩、隐藏状态，让画面透出来
                                 hideCover()
                                 tvStatus.visibility = View.GONE
                             }
-                        }, 1200L)
+                        }, 1000L)
                     }
                 }
             }
@@ -444,9 +548,11 @@ class LivePlayActivity : Activity() {
             return
         }
         val isHls = url.contains(".m3u8", true)
+        // ★ 2.43：按线路类型设首帧预算（FLV 短、HLS 长），看门狗与黑罩都用它
+        lineBudgetMs = if (isHls) HLS_FIRST_FRAME_MS else FLV_FIRST_FRAME_MS
         if (!firstFrame) {
-            // 黑罩不会超过连接预算 + 一点宽限（超时的房间随后就被跳过了）
-            showCover(CONNECT_BUDGET_MS + COVER_GRACE_MS)
+            // 黑罩不会超过本线路首帧预算 + 一点宽限
+            showCover(lineBudgetMs + COVER_GRACE_MS)
             setStatus("正在连接直播…")
         } else {
             // 已经出过画面：不盖黑罩，旧画面继续挂着，只提示一行
@@ -478,12 +584,12 @@ class LivePlayActivity : Activity() {
             p.playWhenReady = true
             bufferingSince = 0L
             urlStartedAt = SystemClock.uptimeMillis()
-            // 连接预算由 connectWatch 统一守（房间级，换线不重置），这里不再单独计时
+            // 首帧预算按线路类型（lineBudgetMs），计时起点是本线路起播时刻 urlStartedAt
             if (!firstFrame) {
                 handler.removeCallbacks(connectWatch)
                 handler.postDelayed(connectWatch, CONNECT_TICK_MS)
             }
-            Log.d(TAG, "直播起播 线路${urlIndex + 1}/${urls.size} ${urlShort()}")
+            Log.d(TAG, "直播起播 线路${urlIndex + 1}/${urls.size} 预算${lineBudgetMs}ms ${urlShort()}")
         } catch (t: Throwable) {
             onFail(t.message ?: t.javaClass.simpleName)
         }
@@ -541,18 +647,11 @@ class LivePlayActivity : Activity() {
                 return
             }
         }
-        handler.postDelayed({
-            if (finished) return@postDelayed
-            // 换线路后"软恢复"次数重算（每条线路都有自己的一轮机会）
-            softRecover = 0
-            if (nextUrl && urlIndex > 0) Log.d(TAG, "跳过本线路剩余重试")
-            urlIndex++
-            if (urlIndex >= urls.size) {
-                giveUpCurrent()
-                return@postDelayed
-            }
-            startPlay()
-        }, NEXT_URL_DELAY)
+        // ★ 具名回调：判死时可精确移除，不必用 removeCallbacksAndMessages(null)
+        //   去误伤「加载更多」等在途任务。重复 onFail 也只保留最新一发。
+        pendingNextUrl = nextUrl
+        handler.removeCallbacks(urlSwitchRunnable)
+        handler.postDelayed(urlSwitchRunnable, NEXT_URL_DELAY)
     }
 
     /** 3 秒还没出画面：这个房间判死，拉黑并跳下一个 */
@@ -567,8 +666,10 @@ class LivePlayActivity : Activity() {
         if (finished) return
         roomDead = true
         handler.removeCallbacks(connectWatch)
-        // 作废排队的换线回调（它们会无条件 startPlay，把已判死的房间又拉起来）
-        handler.removeCallbacksAndMessages(null)
+        // ★ 只精确作废「换线」回调（它会无条件 startPlay，把死房间又拉起来）。
+        //   不能用 removeCallbacksAndMessages(null)：那会连在途的 loadMoreRooms 回调
+        //   一起清掉，导致 loadingMore 永久卡在 true，之后再也无法续拉直播间。
+        handler.removeCallbacks(urlSwitchRunnable)
         handler.removeCallbacks(blackWatch)
         handler.postDelayed(bufferWatch, TICK_MS)
         // ★ 把死源停掉：它常常 3 秒后才憋出第一帧，届时就变成"已经跳过的房间突然出画面"
@@ -637,6 +738,9 @@ class LivePlayActivity : Activity() {
             return
         }
         loadingMore = true
+        // 记下发起时的房间代际：若期间用户按 ↑↓ 手动切房 / 当前房间被判死，
+        // 本批结果就过期了，不能再把 index 改回「新批次第一个」覆盖用户操作。
+        val gen = roomGen
         CustomToast.show(this, "正在加载更多直播间…")
         Thread {
             val batch = try {
@@ -645,8 +749,12 @@ class LivePlayActivity : Activity() {
                 LivePager.Batch(error = t.message ?: t.javaClass.simpleName)
             }
             handler.post {
+                // 无论本批是否过期，锁都必须先释放，否则一次判死就可能让 loadingMore 永久为 true
                 loadingMore = false
-                if (finished) return@post
+                if (finished || gen != roomGen) {
+                    Log.d(TAG, "直播续拉结果已过期（代际 $gen→$roomGen），丢弃")
+                    return@post
+                }
                 if (batch.items.isEmpty()) {
                     setStatus(if (batch.error != null) "直播加载失败，按「返回」退出" else "没有更多直播了")
                     CustomToast.show(this, if (batch.error != null) "加载失败，稍后再试" else "没有更多直播了")
@@ -767,9 +875,17 @@ class LivePlayActivity : Activity() {
             if (p.isPlaying) {
                 p.playWhenReady = false
                 setStatus("已暂停　按 OK 继续")
+                // ★ 2.45.1 暂停时重新显示顶部信息与底部提示，常驻到恢复播放
+                if (::liveTopBar.isInitialized && ::liveHint.isInitialized) {
+                    liveTopBar.visibility = View.VISIBLE
+                    liveHint.visibility = View.VISIBLE
+                    handler.removeCallbacks(hideLiveOverlays)   // 暂停期间不自动隐藏
+                }
             } else {
                 tvStatus.visibility = View.GONE
                 p.playWhenReady = true
+                // ★ 恢复播放立即隐藏提示
+                if (::liveTopBar.isInitialized && ::liveHint.isInitialized) hideOverlaysNow()
             }
         } catch (_: Throwable) {
         }
@@ -801,6 +917,9 @@ class LivePlayActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        // ★ 2.45 锁屏后台播放：开关打开且非退出时不暂停（Exo 自管 Surface，
+        //   锁屏后画面停、声音照常；进程优先级由前台 PlayService 保住）
+        if (Prefs.getBgPlay(this) && !isFinishing) return
         try { player?.playWhenReady = false } catch (_: Throwable) {}
     }
 
@@ -813,6 +932,7 @@ class LivePlayActivity : Activity() {
         finished = true
         handler.removeCallbacksAndMessages(null)
         releasePlayer()
+        try { stopService(Intent(this, PlayService::class.java)) } catch (_: Throwable) {}
         try { FeedBus.clear() } catch (_: Throwable) {}
         super.onDestroy()
     }

@@ -139,6 +139,23 @@
                 android:textSize="@dimen/tv_section_title_size"
                 android:textStyle="bold" />
 
+            <!-- ★ 2.44：搜索口径切换（综合 / 作者），可聚焦，遥控器 OK 切换 -->
+            <TextView
+                android:id="@+id/tvScope"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginRight="@dimen/space_s"
+                android:background="@drawable/focus_chip"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:gravity="center"
+                android:minWidth="72dp"
+                android:paddingLeft="@dimen/space_s"
+                android:paddingRight="@dimen/space_s"
+                android:text="综合"
+                android:textColor="@color/btn_text"
+                android:textSize="@dimen/text_caption" />
+
             <TextView
                 android:id="@+id/tvCount"
                 android:layout_width="wrap_content"

@@ -1,7 +1,7 @@
 {
     "logs": [
         {
-            "outputFile": "com.example.douyintv.app-mergeDebugResources-9:/values-te/values-te.xml",
+            "outputFile": "com.example.douyintv.app-mergeDebugResources-2:/values-te/values-te.xml",
             "map": [
                 {
                     "source": "E:\\.gradle\\caches\\8.11.1\\transforms\\e1a23f3fbe1005213d7de38bc35eae72\\transformed\\exoplayer-core-2.18.1\\res\\values-te\\values-te.xml",

@@ -34,10 +34,11 @@ class SettingsActivity : Activity() {
             val btnProbe = findViewById(R.id.btnProbe) as TextView
             val btnAbout = findViewById(R.id.btnAbout) as TextView
             val btnGear = findViewById(R.id.btnGear) as TextView
+            val btnBgPlay = findViewById(R.id.btnBgPlay) as TextView
             val btnDmLines = findViewById(R.id.btnDmLines) as TextView
             val btnDmPos = findViewById(R.id.btnDmPos) as TextView
 
-            setupTvFocus(btnDiag, btnGear, btnProbe, btnDmLines, btnDmPos, btnAbout)
+            setupTvFocus(btnDiag, btnGear, btnBgPlay, btnProbe, btnDmLines, btnDmPos, btnAbout)
             // 黑方块来源诊断页入口（判定方法见 WhiteTestActivity 注释）
             btnDiag.setOnClickListener {
                 startActivity(Intent(this, WhiteTestActivity::class.java))
@@ -66,6 +67,18 @@ class SettingsActivity : Activity() {
                 Prefs.setQualityGear(next)
                 btnGear.text = "画质档位：" + gearLabel(next) + "（点击切换）"
                 CustomToast.show(this, "画质已切换：" + gearLabel(next))
+            }
+
+            // ★ 2.45 锁屏后台播放：锁屏 / 退后台是否继续播（默认开）
+            fun bgLabel(v: Boolean): String =
+                "锁屏后台播放：" + (if (v) "开" else "关") + "（锁屏 / 退后台继续播，点击切换）"
+            btnBgPlay.text = bgLabel(Prefs.getBgPlay(this))
+            btnBgPlay.setOnClickListener {
+                val v = !Prefs.getBgPlay(this)
+                Prefs.setBgPlay(this, v)
+                btnBgPlay.text = bgLabel(v)
+                CustomToast.show(this, if (v) "锁屏后台播放已开：锁屏 / 切后台视频继续播"
+                    else "锁屏后台播放已关：离开播放页即暂停")
             }
 
             // ★ 弹幕显示：行数（默认 3 行）与位置（默认顶部）

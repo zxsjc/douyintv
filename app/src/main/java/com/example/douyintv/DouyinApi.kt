@@ -68,10 +68,17 @@ object DouyinApi {
         val isPortrait: Boolean = false,          // 竖屏视频 —— 卡片角标用（解析层按宽高判定）
         val ts: Long = 0,                          // 预留时间戳字段（接口解析恒为 0）
         val imageUrls: List<String> = emptyList(), // ★ 图文/图集作品（无 play_addr，播放器走图片轮播）
-        val createTime: Long = 0                   // ★ 作品发布日期（Unix 秒，来自 create_time）
+        val createTime: Long = 0,                  // ★ 作品发布日期（Unix 秒，来自 create_time）
+        // ---- ★ 直播专用：探测结论从拉取阶段带到播放页，避免播放页再从头试错 ----
+        val liveCodec: String = "",    // 探测到的编码："h264" / "hevc" / "hls" / ""（未探明）
+        val liveGrade: Int = -1,       // 可播质量分级：数字越大越可靠，-1 = 未探测
+        // ---- 播放量（部分接口 statistics 里带 play_count，卡片优先显示播放数）----
+        val playCount: Int = 0        // statistics.play_count，0 表示接口没给（则改用点赞数）
     ) {
         /** 是否图文作品：没有视频地址但有图片列表 */
         val isImagePost: Boolean get() = videoUrl.isBlank() && imageUrls.isNotEmpty()
+        /** 是否直播卡片 */
+        val isLive: Boolean get() = awemeId.startsWith("live_")
     }
 
     /** 一条评论（含图片/视频评论的媒体与评论者主页信息） */
@@ -1437,6 +1444,7 @@ object DouyinApi {
      *
      * @return null = 请求失败或没有结果，调用方降级处理
      */
+
     fun searchVideos(cookie: String, keyword: String, offset: Int = 0): FeedResult? {
         lastSearchReal = false
         lastError = ""
@@ -1479,8 +1487,46 @@ object DouyinApi {
             }
             lastSearchReal = true
             Log.d(TAG, "✓ 搜索「$keyword」${fr.videos.size} 条（signed 请求可用）")
+            return fr
+        }
+
+        // ⑤ ★ 关键兜底：general/search 被 verify_check 拦死时（本机/IP 环境常态），
+        //    改用唯一可用的 discover/search 搜人 → 拉这些作者的作品，凑成视频结果。
+        //    这样"综合搜索"在风控环境下仍能返回真实作品，而不是一片报错。
+        val byAuthor = searchVideosViaAuthors(cookie, keyword)
+        if (byAuthor != null && byAuthor.videos.isNotEmpty()) {
+            synchronized(searchCache) {
+                searchCache[cacheKey] = SearchCacheEntry(System.currentTimeMillis(), byAuthor)
+            }
+            lastSearchReal = true
+            lastError = ""
+            Log.d(TAG, "✓ 搜索「$keyword」降级作者口径拿到 ${byAuthor.videos.size} 条")
+            return byAuthor
         }
         return fr
+    }
+
+    /**
+     * 风控环境下的视频搜索兜底：discover/search 搜人 → 作者主页取作品。
+     * 综合搜索的 general/search/single 在本机恒 verify_check，discover 是唯一通的路。
+     */
+    private fun searchVideosViaAuthors(cookie: String, keyword: String): FeedResult? {
+        val authors = try { searchAuthors(cookie, keyword) } catch (e: Exception) {
+            Log.e(TAG, "作者兜底搜索失败", e); null
+        } ?: return null
+        if (authors.isEmpty()) return null
+        val videos = ArrayList<DouyinApi.VideoItem>()
+        // 取前 5 位作者，每人最多 6 条，控制请求数与首屏速度
+        for (a in authors.take(5)) {
+            if (a.secUid.isBlank()) continue
+            try {
+                val posts = fetchUserPosts(cookie, a.secUid, count = 6) ?: continue
+                posts.videos.take(6).forEach { videos.add(it) }
+            } catch (_: Exception) {}
+            if (videos.size >= 20) break
+        }
+        if (videos.isEmpty()) return null
+        return FeedResult(videos, 0L, false)
     }
 
     /**
@@ -1816,6 +1862,8 @@ object DouyinApi {
         val stats = obj.optJSONObject("statistics")
         val digg = stats?.optInt("digg_count", 0) ?: 0
         val cmtCount = stats?.optInt("comment_count", 0) ?: 0
+        // ★ 卡片播放量：抖音部分接口 statistics 里带 play_count，取不到就为 0（卡片回退显示点赞）
+        val playCount = stats?.optInt("play_count", 0) ?: 0
 
         // 话题标签（text_extra 里 type=1 的是话题）
         val topics = mutableListOf<String>()
@@ -1877,7 +1925,8 @@ object DouyinApi {
             return VideoItem(
                 awemeId, desc, author, "", imgUrls[0], 0, secUid, digg, cmtCount,
                 topics, emptyList(), isPortrait = vh > vw,
-                imageUrls = imgUrls, createTime = obj.optLong("create_time", 0L)
+                imageUrls = imgUrls, createTime = obj.optLong("create_time", 0L),
+                playCount = playCount
             )
         }
         // 无播放地址（且已在上面处理过带图的）→ 丢弃
@@ -1935,7 +1984,8 @@ object DouyinApi {
 
         return VideoItem(awemeId, desc, author, videoUrl, cover, duration,
                          secUid, digg, cmtCount, topics, altUrls,
-                         isPortrait = vh > vw, createTime = obj.optLong("create_time", 0L))
+                         isPortrait = vh > vw, createTime = obj.optLong("create_time", 0L),
+                         playCount = playCount)
     }
 
     // ============================================================

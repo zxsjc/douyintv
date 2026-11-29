@@ -294,9 +294,38 @@ class ApiProbeActivity : Activity() {
         if (!on) tvStatus.text = "就绪"
     }
 
+    /**
+     * TV 滚动：条目全部不可聚焦，RecyclerView 自己拿到焦点时默认不消费
+     * 方向键（焦点找不到下一个可聚焦子项就原样上抛）→ 屏幕纹丝不动。
+     * 这里直接在 Activity 层拦截 ↑↓ / PgUp / PgDn 驱动列表滚动；
+     * 焦点在「重新自检」上时按 ↓ 进入列表。
+     */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
-            finish(); return true
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_BACK -> { finish(); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_PAGE_DOWN,
+                KeyEvent.KEYCODE_PAGE_UP -> {
+                    if (currentFocus === btnRerun) {
+                        if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                            recycler.requestFocus()   // 从按钮进入日志列表
+                            return true
+                        }
+                        return super.dispatchKeyEvent(event)
+                    }
+                    val h = if (recycler.height > 0) recycler.height else 600
+                    val step = when (event.keyCode) {
+                        KeyEvent.KEYCODE_PAGE_DOWN -> -h * 4 / 5
+                        KeyEvent.KEYCODE_PAGE_UP -> h * 4 / 5
+                        KeyEvent.KEYCODE_DPAD_DOWN -> -h / 6
+                        else -> h / 6
+                    }
+                    recycler.smoothScrollBy(0, step)
+                    return true
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }

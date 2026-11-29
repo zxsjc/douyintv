@@ -264,6 +264,7 @@ id bottomBar
 id btnAbout
 id btnAuthor
 id btnBack
+id btnBgPlay
 id btnClear
 id btnComment
 id btnDiag
@@ -331,10 +332,12 @@ id line1
 id line3
 id liveAspectFrame
 id liveCover
+id liveHint
 id liveMeta
 id liveStatus
 id liveSurface
 id liveTitle
+id liveTopBar
 id none
 id normal
 id notification_background
@@ -351,6 +354,7 @@ id right
 id right_icon
 id right_side
 id seekBar
+id settingsScroll
 id start
 id sugBox
 id sugRecycler
@@ -395,6 +399,7 @@ id tvName
 id tvPlaceholder
 id tvPos
 id tvRank
+id tvScope
 id tvSectionTitle
 id tvSig
 id tvSigBadge

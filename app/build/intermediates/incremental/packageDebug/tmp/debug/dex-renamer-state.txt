@@ -1,7 +1,7 @@
-#Sat Nov 28 22:07:01 CST 2026
-base.1=E\:\\Documents\\GitHub\\douyintv\\app\\build\\intermediates\\dex\\debug\\mergeDexDebug\\classes2.dex
+#Sun Nov 29 21:50:50 CST 2026
+base.1=D\:\\douyintv\\douyintv\\douyintv\\app\\build\\intermediates\\dex\\debug\\mergeDexDebug\\classes2.dex
 path.1=classes2.dex
-base.0=E\:\\Documents\\GitHub\\douyintv\\app\\build\\intermediates\\dex\\debug\\mergeDexDebug\\classes.dex
+base.0=D\:\\douyintv\\douyintv\\douyintv\\app\\build\\intermediates\\dex\\debug\\mergeDexDebug\\classes.dex
 renamed.1=classes2.dex
 renamed.0=classes.dex
 path.0=classes.dex

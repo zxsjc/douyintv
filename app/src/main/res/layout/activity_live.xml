@@ -27,8 +27,9 @@
         android:focusable="false"
         android:visibility="gone" />
 
-    <!-- 顶部：直播间标题 / 主播 + 直播中角标 -->
+    <!-- 顶部：直播间标题 / 主播 + 直播中角标（★ 2.45.1 显示 2 秒后自动隐藏） -->
     <LinearLayout
+        android:id="@+id/liveTopBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
@@ -72,8 +73,9 @@
         android:textColor="#FFFFFFFF"
         android:textSize="20sp" />
 
-    <!-- 底部操作提示 -->
+    <!-- 底部操作提示（★ 2.45.1 显示 2 秒后自动隐藏） -->
     <TextView
+        android:id="@+id/liveHint"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|right"

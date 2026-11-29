@@ -26,25 +26,20 @@ import androidx.recyclerview.widget.RecyclerView
  * ====================================
  *  ① 左栏：输入框（+ 清空 / 退格）+ 6 列字母数字键盘
  *  ② 中栏：猜你想搜（实时联想，点一下直接搜）
- *  ③ 右栏：结果列表（海报 + 标题，滚到底自动翻页）
+ *  ③ 右栏：结果列表，顶部可切换「综合 / 作者」两种口径
+ *
+ * ★ 两种搜索口径（2.44）★★
+ *   · **综合**：走 general/search/single（不签名、带登录 Cookie），返回视频作品，
+ *     横向结果卡（封面/标题/作者），点进去直接播，下滑可翻页。这是抖音网页搜索的主口径。
+ *   · **作者**：走 discover/search（搜人接口），列出作者，OK 进作者页看 TA 的全部作品。
+ *   默认「综合」；点顶部「综合/作者」按钮切换，切换后若已有关键词立即按新口径重搜。
+ *   之所以保留作者口径：discover/search 是这台设备/IP 上最稳的接口，综合搜索偶发触发
+ *   verify_check 风控时，作者口径仍可用作兜底。
  *
  * ★ 键盘只要字母数字 ★
  *   实测抖音搜索接口认拼音（打 meishi 自己纠错成美食），联想接口还会直接返回
  *   中文候选（meishi → 美食教程 / 美食测评），所以不需要内置拼音词库。
  *   老电视盒子基本没有输入法，键盘是自绘的，遥控器上下左右 + OK 就能打字。
- *
- * ★ 2.40：搜索改成「搜作者」★★
- *   网页版视频搜索接口（general/search/single 等）在这台设备/IP 上恒返回
- *   verify_check（0 条），带签名/换 UA/换 ttwid/App 内开 WebView 都绕不过去
- *   （详见 DouyinApi.searchAuthors 的注释）。
- *   唯一稳定可用且真有内容的是 discover/search —— 它是「搜人」接口。
- *   所以本页定位改成：输入作者昵称 → 右侧列出作者（头像/昵称/粉丝/认证）→
- *   OK 进作者页看 TA 的全部作品。
- *
- *   顺带的好处：这台盒子的键盘只有字母数字，中文作者名只能走联想词 / 历史 /
- *   热搜里的中文词，或者先打拼音让联想给出中文候选。
- *
- * 热搜继续放在中栏（搜索前显示，开始搜索后自动收起）。
  */
 class SearchActivity : Activity() {
 
@@ -52,6 +47,11 @@ class SearchActivity : Activity() {
         const val TAG = "Search"
         const val SUG_DELAY = 320L          // 联想防抖：老设备别每敲一下就发请求
         const val SPAN_AUTHOR = 1           // 作者结果：一列一张（昵称动辄七八个字，两列会被截断）
+        const val SPAN_VIDEO = 1            // 综合结果：横向卡片，一列一张
+
+        /** 搜索口径 */
+        const val SCOPE_ALL = "all"         // 综合（视频作品）
+        const val SCOPE_AUTHOR = "author"   // 作者（人名）
 
         /** 6 列键盘：照参考图，字母 5 行 + 数字 1 行 */
         val KEY_ROWS = listOf("ABCDEF", "GHIJKL", "MNOPQR", "STUVWX", "YZ1234", "567890")
@@ -71,6 +71,7 @@ class SearchActivity : Activity() {
     // 右栏
     private lateinit var tvTitle: TextView
     private lateinit var tvCount: TextView
+    private lateinit var tvScope: TextView
     private lateinit var resultRecycler: RecyclerView
     private lateinit var placeholder: View
     private lateinit var pbLoading: ProgressBar
@@ -80,9 +81,11 @@ class SearchActivity : Activity() {
     private val typed = StringBuilder()
     private val sugWords = ArrayList<String>()
     private val authors = ArrayList<DouyinApi.AuthorHit>()
+    private val videos = ArrayList<DouyinApi.VideoItem>()
 
     private lateinit var sugAdapter: SugAdapter
-    private lateinit var resultAdapter: AuthorResultAdapter
+    private lateinit var authorAdapter: AuthorResultAdapter
+    private lateinit var videoAdapter: SearchResultAdapter
 
     private val handler = Handler(Looper.getMainLooper())
     private var sugTask: Runnable? = null
@@ -90,6 +93,11 @@ class SearchActivity : Activity() {
     private var keyword = ""
     private var loading = false
     private var loadGen = 0
+    /** 当前口径，默认人名（综合视频搜索被 verify_check 拦死，作者口径稳定可用） */
+    private var scope = SCOPE_AUTHOR
+    /** 综合搜索翻页偏移（本页取了多少，下次就往后挪多少） */
+    private var videoOffset = 0
+    private var videoHasMore = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,6 +114,7 @@ class SearchActivity : Activity() {
             tvSugTitle = findViewById(R.id.tvSugTitle) as TextView
             tvTitle = findViewById(R.id.tvTitle) as TextView
             tvCount = findViewById(R.id.tvCount) as TextView
+            tvScope = findViewById(R.id.tvScope) as TextView
             resultRecycler = findViewById(R.id.resultRecycler) as RecyclerView
             placeholder = findViewById(R.id.placeholder)
             pbLoading = findViewById(R.id.pbLoading) as ProgressBar
@@ -118,17 +127,30 @@ class SearchActivity : Activity() {
             sugRecycler.isFocusable = true
             sugRecycler.isFocusableInTouchMode = true
 
-            resultAdapter = AuthorResultAdapter(authors) { pos -> openAuthor(pos) }
-            resultRecycler.layoutManager = GridLayoutManager(this, SPAN_AUTHOR)
-            resultRecycler.adapter = resultAdapter
+            authorAdapter = AuthorResultAdapter(authors) { pos -> openAuthor(pos) }
+            videoAdapter = SearchResultAdapter(videos) { pos -> openVideo(pos) }
+            resultRecycler.layoutManager = GridLayoutManager(this, SPAN_VIDEO)
+            resultRecycler.adapter = videoAdapter   // 默认综合口径
             resultRecycler.isFocusable = true
             resultRecycler.isFocusableInTouchMode = true
+            // 综合结果下滑翻页
+            resultRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    if (scope != SCOPE_ALL || loading || !videoHasMore || dy <= 0) return
+                    val lm = rv.layoutManager as? LinearLayoutManager ?: return
+                    if (lm.findLastVisibleItemPosition() >= videoAdapter.itemCount - 3) {
+                        loadMoreVideos()
+                    }
+                }
+            })
 
             buildKeyboard()
             btnClear.setOnClickListener { clearInput() }
             btnBack.setOnClickListener { backspace() }
             btnRetry.setOnClickListener { if (keyword.isEmpty()) resetAll() else doSearch(keyword) }
+            tvScope.setOnClickListener { toggleScope() }
 
+            applyScopeUi()
             val kw0 = intent?.getStringExtra("kw")
             if (!kw0.isNullOrBlank()) {
                 typed.setLength(0); typed.append(kw0); syncInput(); doSearch(kw0)
@@ -139,6 +161,22 @@ class SearchActivity : Activity() {
             Log.e(TAG, "onCreate 失败", t)
             try { tvPlaceholder.text = "搜索页异常: " + t.javaClass.simpleName } catch (_: Throwable) {}
         }
+    }
+
+    // ================================================================
+    // 搜索口径切换
+    // ================================================================
+    private fun toggleScope() {
+        scope = if (scope == SCOPE_ALL) SCOPE_AUTHOR else SCOPE_ALL
+        applyScopeUi()
+        // 已有关键词 → 立即按新口径重搜；否则只更新占位提示
+        if (keyword.isNotBlank()) doSearch(keyword) else resetAll()
+    }
+
+    private fun applyScopeUi() {
+        tvScope.text = if (scope == SCOPE_ALL) "综合" else "作者"
+        resultRecycler.adapter = if (scope == SCOPE_ALL) videoAdapter else authorAdapter
+        tvTitle.text = if (scope == SCOPE_ALL) "综合搜索" else "搜索作者"
     }
 
     // ================================================================
@@ -162,7 +200,6 @@ class SearchActivity : Activity() {
             for (ch in r) {
                 val key = makeKey(ch.toString(), kh, kw, gap) { typeChar(ch.toString()) }
                 // ★ 每行最后一个键：→ 键把焦点送进中栏（热搜 / 历史 / 联想）
-                //   否则中栏那一列焦点永远进不去（FocusFinder 在这套布局下找不到它）
                 if (ch == r.last()) hookRightToSug(key)
                 row.addView(key)
             }
@@ -247,7 +284,6 @@ class SearchActivity : Activity() {
         sugTask?.let { handler.removeCallbacks(it) }
         val q = typed.toString().trim()
         if (q.isEmpty()) {
-            // ★ 输入为空 → 显示搜索历史（本地，点词即搜）
             showSearchHistory()
             return
         }
@@ -260,7 +296,6 @@ class SearchActivity : Activity() {
                     sugWords.clear()
                     if (list != null) sugWords.addAll(list)
                     sugAdapter.notifyDataSetChanged()
-                    // ★ 两段式：有联想词才显示（嵌在结果区顶部），无词则收起
                     if (::tvSugTitle.isInitialized) tvSugTitle.text = "猜你想搜"
                     sugBox.visibility = if (sugWords.isEmpty()) View.GONE else View.VISIBLE
                 }
@@ -273,7 +308,6 @@ class SearchActivity : Activity() {
     /** 输入为空：热搜榜（匿名接口）+ 搜索历史 合并展示（点词即搜） */
     private fun showSearchHistory() {
         val hist = try { Prefs.getSearchHistory(this) } catch (e: Exception) { emptyList() }
-        // 先立即显示本地历史（快），热搜异步合入
         if (::sugAdapter.isInitialized) {
             sugWords.clear()
             sugWords.addAll(hist)
@@ -282,14 +316,13 @@ class SearchActivity : Activity() {
         if (::tvSugTitle.isInitialized) tvSugTitle.text = if (hist.isEmpty()) "热搜榜" else "热搜 · 历史"
         if (::sugBox.isInitialized) sugBox.visibility = View.VISIBLE
 
-        // ★ 后台拉热搜词（匿名可用），合并到列表最前
         Thread {
             val hot = try {
                 DouyinApi.fetchHotSearch()?.map { it.word } ?: emptyList()
             } catch (e: Exception) { emptyList() }
             handler.post {
                 if (isFinishing) return@post
-                if (typed.toString().trim().isNotEmpty()) return@post   // 用户已开始输入，丢弃
+                if (typed.toString().trim().isNotEmpty()) return@post
                 val merged = (hot + hist).distinct()
                 if (merged.isEmpty()) {
                     if (::sugBox.isInitialized) sugBox.visibility = View.GONE
@@ -311,14 +344,82 @@ class SearchActivity : Activity() {
         if (kw.isBlank()) return
         if (keyword == kw && loading) return
         keyword = kw
-        // 搜索历史：每次搜索记录一条（本地）
         try { Prefs.addSearchHistory(this, kw) } catch (_: Throwable) {}
-        // 开始搜索后收起联想条，结果占满右栏
         if (::sugBox.isInitialized) sugBox.visibility = View.GONE
+        videoOffset = 0
+        videoHasMore = false
+        if (scope == SCOPE_ALL) doSearchVideos(kw) else doSearchAuthors(kw)
+    }
+
+    /** 综合搜索：视频作品（可翻页） */
+    private fun doSearchVideos(kw: String, append: Boolean = false) {
+        val gen = ++loadGen
+        loading = true
+        if (!append) {
+            videos.clear()
+            videoAdapter.notifyDataSetChanged()
+        }
+        tvTitle.text = "综合 · " + kw
+        tvCount.text = ""
+        if (!append) showPlaceholder("正在搜索「" + kw + "」…", true, false)
+        val offsetNow = videoOffset
+
+        val cookie = Prefs.getCookie(this)
+        Thread {
+            val r = try { DouyinApi.searchVideos(cookie, kw, offset = offsetNow) }
+            catch (e: Exception) { Log.e(TAG, "综合搜索失败", e); null }
+            handler.post {
+                if (gen != loadGen) return@post
+                if (isFinishing) return@post
+                loading = false
+                if (r == null) {
+                    if (!append) {
+                        showPlaceholder(
+                            "综合搜索失败\n\n" + DouyinApi.lastError +
+                                "\n\n可到「登录」页重新推送 Cookie，或切到「作者」口径再试。",
+                            false, true
+                        )
+                    } else {
+                        tvCount.text = "共 " + videos.size + " 条"
+                    }
+                    return@post
+                }
+                if (r.videos.isEmpty()) {
+                    if (!append) {
+                        showPlaceholder(
+                            "「" + kw + "」没有找到视频\n\n" +
+                                "可切到「作者」口径搜人名，或换个关键词。",
+                            false, false
+                        )
+                        keyboardBox.post {
+                            (keyboardBox.getChildAt(0) as? LinearLayout)?.getChildAt(0)?.requestFocus()
+                        }
+                    }
+                    return@post
+                }
+                videos.addAll(r.videos)
+                videoAdapter.notifyDataSetChanged()
+                videoOffset += r.videos.size
+                videoHasMore = r.hasMore
+                hidePlaceholder()
+                tvCount.text = "共 " + videos.size + " 条"
+                if (!append) resultRecycler.post { resultRecycler.requestFocus() }
+            }
+        }.start()
+    }
+
+    /** 综合结果翻页（沿用当前关键词与递增 offset） */
+    private fun loadMoreVideos() {
+        if (keyword.isBlank()) return
+        doSearchVideos(keyword, append = true)
+    }
+
+    /** 作者搜索：人名（保留 2.40 的稳定口径） */
+    private fun doSearchAuthors(kw: String) {
         val gen = ++loadGen
         loading = true
         authors.clear()
-        resultAdapter.notifyDataSetChanged()
+        authorAdapter.notifyDataSetChanged()
         tvTitle.text = "作者 · " + kw
         tvCount.text = ""
         showPlaceholder("正在找作者「" + kw + "」…", true, false)
@@ -327,7 +428,7 @@ class SearchActivity : Activity() {
         Thread {
             val r = try { DouyinApi.searchAuthors(cookie, kw) } catch (e: Exception) { null }
             handler.post {
-                if (gen != loadGen) return@post     // 已被新搜索取代
+                if (gen != loadGen) return@post
                 if (isFinishing) return@post
                 loading = false
                 if (r == null) {
@@ -341,19 +442,17 @@ class SearchActivity : Activity() {
                 if (r.isEmpty()) {
                     showPlaceholder(
                         "「" + kw + "」没找到作者\n\n" +
-                            "本版搜索按「作者」检索：请输入作者昵称（也可以先打拼音，让联想词给出中文名），\n" +
-                            "找到人后点进去看 TA 的全部作品。\n" +
-                            "抖音的网页视频搜索接口在这台设备上被风控拦住，暂时只能搜人。",
+                            "本口径按「作者」检索：请输入作者昵称（也可先打拼音，让联想词给出中文名）。\n" +
+                            "找到人后点进去看 TA 的全部作品。",
                         false, false
                     )
-                    // ★ 空结果没有可聚焦控件，焦点必须还给键盘，否则遥控器就"死"在这一屏
                     keyboardBox.post {
                         (keyboardBox.getChildAt(0) as? LinearLayout)?.getChildAt(0)?.requestFocus()
                     }
                     return@post
                 }
                 authors.clear(); authors.addAll(r)
-                resultAdapter.notifyDataSetChanged()
+                authorAdapter.notifyDataSetChanged()
                 hidePlaceholder()
                 tvCount.text = "共 " + authors.size + " 位作者"
                 resultRecycler.post { resultRecycler.requestFocus() }
@@ -362,9 +461,21 @@ class SearchActivity : Activity() {
     }
 
     // ================================================================
-    // 作者页导航 / 复位
+    // 结果导航 / 复位
     // ================================================================
-    /** OK 键：进作者主页看 TA 的全部作品（和「我的关注」点作者走的是同一套接口） */
+    /** 综合结果：OK 进播放器（FeedBus 传列表，SOURCE_SEARCH 不再翻页） */
+    private fun openVideo(pos: Int) {
+        if (pos < 0 || pos >= videos.size) return
+        try {
+            FeedBus.put(videos, pos, FeedBus.SOURCE_SEARCH, 0L)
+            startActivity(Intent(this, PlayerActivity::class.java))
+        } catch (e: Exception) {
+            Log.e(TAG, "打开视频失败", e)
+            tvCount.text = "打开失败：" + e.message
+        }
+    }
+
+    /** 作者结果：OK 进作者主页看 TA 的全部作品 */
     private fun openAuthor(pos: Int) {
         if (pos < 0 || pos >= authors.size) return
         val a = authors[pos]
@@ -392,10 +503,11 @@ class SearchActivity : Activity() {
     private fun resetAll() {
         keyword = ""
         loadGen++
-        authors.clear()
-        resultAdapter.notifyDataSetChanged()
+        authors.clear(); videos.clear()
+        authorAdapter.notifyDataSetChanged(); videoAdapter.notifyDataSetChanged()
+        videoOffset = 0; videoHasMore = false
         hidePlaceholder()
-        tvTitle.text = "搜索作者"
+        applyScopeUi()
         tvCount.text = ""
         typed.setLength(0)
         syncInput()
@@ -414,7 +526,7 @@ class SearchActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // ★ 在中栏（热搜/历史/联想）上按 ← 回键盘，否则遥控器一进中栏就出不来
+        // 在中栏（热搜/历史/联想）上按 ← 回键盘
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
             val f = currentFocus
             if (f != null && isUnder(f, sugRecycler)) {
@@ -423,8 +535,8 @@ class SearchActivity : Activity() {
             }
         }
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
-            // 有结果 → 先把结果清掉回到输入态；已经是输入态 → 退出
-            if (authors.isNotEmpty()) { resetAll(); return true }
+            // 有结果 → 先清掉回到输入态；已经是输入态 → 退出
+            if (authors.isNotEmpty() || videos.isNotEmpty()) { resetAll(); return true }
             finish(); return true
         }
         return super.dispatchKeyEvent(event)
@@ -504,7 +616,6 @@ class SearchActivity : Activity() {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val v = LayoutInflater.from(parent.context)
                 .inflate(R.layout.item_hot_word, parent, false)
-            // 联想条目不需要榜单那两列
             (v.findViewById(R.id.tvRank) as? TextView)?.visibility = View.GONE
             (v.findViewById(R.id.tvHot) as? TextView)?.visibility = View.GONE
             return VH(v)

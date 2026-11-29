@@ -84,11 +84,13 @@ class VideoGridAdapter(
         // 标题：空文案给个占位，否则卡片看起来像坏了
         holder.title.text = if (it.desc.isBlank()) "（无标题）" else it.desc
 
-        // 元信息：作者 + 点赞数
+        // 元信息：作者 + 播放量（对标网页版精选卡片）+ 点赞数（兜底）
         val sb = StringBuilder()
         sb.append("@").append(if (it.author.isBlank()) "未知" else it.author)
-        if (it.diggCount > 0) {
-            sb.append("  赞 ").append(fmtCount(it.diggCount))
+        if (it.playCount > 0) {
+            sb.append("  ▶ ").append(fmtCount(it.playCount))   // 播放量，三角符号呼应网页版
+        } else if (it.diggCount > 0) {
+            sb.append("  赞 ").append(fmtCount(it.diggCount))   // 接口没给播放量时回退显示点赞
         }
         holder.meta.text = sb.toString()
 

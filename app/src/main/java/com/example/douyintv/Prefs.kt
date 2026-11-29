@@ -239,6 +239,17 @@ object Prefs {
         ctx(context).edit().putBoolean("landscape_only", v).apply()
     }
 
+    // ---- ★ 2.45 锁屏/退后台继续播放（默认开） ----
+    // 打开后：播放页按「返回」以外的途径离开前台（按电源键锁屏、按 HOME 键、
+    // 被其它页面覆盖）时视频不停——只有声音继续（锁屏没有画面可渲染），
+    // 前台 PlayService + PartialWakeLock 保证老盒子息屏后 CPU 不睡、进程不被杀。
+    // 关闭后维持旧行为：离开前台即暂停。
+    fun getBgPlay(context: Context): Boolean = ctx(context).getBoolean("bg_play", true)
+
+    fun setBgPlay(context: Context, v: Boolean) {
+        ctx(context).edit().putBoolean("bg_play", v).apply()
+    }
+
     // ---- 在线更新（GitHub 渠道）清单地址 ----
     fun getUpdateUrl(): String = App.appContext()?.let { ctx(it).getString("update_url", "") ?: "" } ?: ""
     fun setUpdateUrl(context: Context, v: String) = ctx(context).edit().putString("update_url", v).apply()
@@ -338,7 +349,10 @@ object Prefs {
 
     private fun inSet(f: File, id: String): Boolean {
         return try {
-            if (!f.exists()) false
+            // ★ 修复：原来写成「if (!f.exists()) false」——它是表达式语句不是 return，
+            //   文件不存在时会继续走 readText() 抛 FileNotFoundException 再被兜底吞掉。
+            //   结果虽然碰巧也是 false，但依赖异常路径，这里改成显式 return。
+            if (!f.exists()) return false
             val arr = JSONArray(f.readText())
             for (i in 0 until arr.length()) if (arr.optString(i, "") == id) return true
             false

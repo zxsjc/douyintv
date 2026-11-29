@@ -1,158 +1,158 @@
 1<?xml version="1.0" encoding="utf-8"?>
 2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
 3    package="com.example.douyintv"
-4    android:versionCode="142"
-5    android:versionName="2.42" >
+4    android:versionCode="145"
+5    android:versionName="2.45" >
 6    <!--
 7 ijkplayer-arm64 的 aar 声明 minSdk 21，强制放行：
 8         arm64 设备必然 >=21，低版本走 armeabi-v7a
 9    -->
 10    <uses-sdk
-10-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:17:5-116
+10-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:17:5-116
 11        android:minSdkVersion="17"
 12        android:targetSdkVersion="26" />
 13
 14    <uses-permission android:name="android.permission.INTERNET" />
-14-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:5:5-67
-14-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:5:22-64
+14-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:5:5-67
+14-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:5:22-64
 15    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-15-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:6:5-79
-15-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:6:22-76
+15-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:6:5-79
+15-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:6:22-76
 16    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-16-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:7:5-76
-16-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:7:22-73
+16-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:7:5-76
+16-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:7:22-73
 17    <uses-permission android:name="android.permission.WAKE_LOCK" />
-17-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:8:5-68
-17-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:8:22-65
+17-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:8:5-68
+17-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:8:22-65
 18    <!-- 前台播放服务（Android 8+ 必须显式声明，否则 startForegroundService 抛 SecurityException） -->
 19    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-19-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:10:5-77
-19-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:10:22-74
+19-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:10:5-77
+19-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:10:22-74
 20    <!--
 21         在线更新：Android 8+ 必须有它，否则 startActivity(APK) 只会静默失败，
 22         系统安装器根本不弹（老版本缺这一条，是「更新下载完却装不上」的主因）
 23    -->
 24    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-24-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:13:5-83
-24-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:13:22-80
+24-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:13:5-83
+24-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:13:22-80
 25
 26    <application
-26-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:19:5-118:19
+26-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:19:5-118:19
 27        android:name="com.example.douyintv.App"
-27-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:20:9-28
+27-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:20:9-28
 28        android:allowBackup="false"
-28-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:21:9-36
+28-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:21:9-36
 29        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
 29-->[androidx.core:core:1.7.0] E:\.gradle\caches\8.11.1\transforms\b9a98ec3d9cb0a24fa1581266e2fbd06\transformed\core-1.7.0\AndroidManifest.xml:24:18-86
 30        android:banner="@drawable/tv_banner"
-30-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:25:9-45
+30-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:25:9-45
 31        android:debuggable="true"
 32        android:extractNativeLibs="true"
 33        android:hardwareAccelerated="true"
-33-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:27:9-43
+33-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:27:9-43
 34        android:icon="@mipmap/ic_launcher"
-34-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:23:9-43
+34-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:23:9-43
 35        android:label="@string/app_name"
-35-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:22:9-41
+35-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:22:9-41
 36        android:roundIcon="@mipmap/ic_launcher_round"
-36-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:24:9-54
+36-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:24:9-54
 37        android:theme="@style/AppTheme"
-37-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:28:9-40
+37-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:28:9-40
 38        android:usesCleartextTraffic="true" >
-38-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:26:9-44
+38-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:26:9-44
 39        <activity
-39-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:30:9-38:20
+39-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:30:9-38:20
 40            android:name="com.example.douyintv.MainActivity"
-40-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:30:19-47
+40-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:30:19-47
 41            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
-41-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:33:13-83
+41-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:33:13-83
 42            android:exported="true"
-42-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:31:13-36
+42-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:31:13-36
 43            android:screenOrientation="sensorLandscape" >
-43-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:32:13-56
+43-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:32:13-56
 44            <intent-filter>
-44-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:34:13-37:29
+44-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:34:13-37:29
 45                <action android:name="android.intent.action.MAIN" />
-45-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:35:17-69
-45-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:35:25-66
+45-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:35:17-69
+45-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:35:25-66
 46
 47                <category android:name="android.intent.category.LAUNCHER" />
-47-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:36:17-77
-47-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:36:27-74
+47-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:36:17-77
+47-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:36:27-74
 48            </intent-filter>
 49        </activity>
 50        <activity
-50-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:40:9-43:86
+50-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:40:9-43:86
 51            android:name="com.example.douyintv.SettingsActivity"
-51-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:40:19-51
+51-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:40:19-51
 52            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
-52-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:43:13-83
+52-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:43:13-83
 53            android:exported="false"
-53-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:41:13-37
+53-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:41:13-37
 54            android:screenOrientation="sensorLandscape" />
-54-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:42:13-56
+54-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:42:13-56
 55
 56        <!-- 直播频道：直播间播放页（Flv 直播流，独立于点播播放器） -->
 57        <activity
-57-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:46:9-49:86
+57-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:46:9-49:86
 58            android:name="com.example.douyintv.LivePlayActivity"
-58-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:46:19-51
+58-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:46:19-51
 59            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
-59-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:49:13-83
+59-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:49:13-83
 60            android:exported="false"
-60-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:47:13-37
+60-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:47:13-37
 61            android:screenOrientation="sensorLandscape" />
-61-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:48:13-56
+61-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:48:13-56
 62        <activity
-62-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:51:9-54:86
+62-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:51:9-54:86
 63            android:name="com.example.douyintv.PlayerActivity"
-63-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:51:19-49
+63-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:51:19-49
 64            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
-64-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:54:13-83
+64-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:54:13-83
 65            android:exported="false"
-65-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:52:13-37
+65-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:52:13-37
 66            android:screenOrientation="sensorLandscape" />
-66-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:53:13-56
+66-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:53:13-56
 67
 68        <!-- 搜索页：热搜榜 + 关键词检索（独立页，返回键回主界面） -->
 69        <activity
-69-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:57:9-60:86
+69-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:57:9-60:86
 70            android:name="com.example.douyintv.SearchActivity"
-70-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:57:19-49
+70-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:57:19-49
 71            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
-71-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:60:13-83
+71-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:60:13-83
 72            android:exported="false"
-72-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:58:13-37
+72-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:58:13-37
 73            android:screenOrientation="sensorLandscape" />
-73-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:59:13-56
+73-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:59:13-56
 74        <activity
-74-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:62:9-66:53
+74-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:62:9-66:53
 75            android:name="com.example.douyintv.HotActivity"
-75-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:64:13-40
+75-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:64:13-40
 76            android:screenOrientation="landscape" />
-76-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:66:13-50
+76-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:66:13-50
 77        <activity
-77-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:69:9-75:53
+77-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:69:9-75:53
 78            android:name="com.example.douyintv.LoginActivity"
-78-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:72:13-42
+78-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:72:13-42
 79            android:screenOrientation="landscape" />
-79-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:75:13-50
+79-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:75:13-50
 80        <activity
-80-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:77:9-81
+80-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:77:9-81
 81            android:name="com.example.douyintv.FollowListActivity"
-81-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:77:19-53
+81-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:77:19-53
 82            android:exported="false" />
-82-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:77:54-78
+82-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:77:54-78
 83        <activity
-83-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:78:9-81:86
+83-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:78:9-81:86
 84            android:name="com.example.douyintv.AuthorActivity"
-84-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:78:19-49
+84-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:78:19-49
 85            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
-85-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:81:13-83
+85-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:81:13-83
 86            android:exported="false"
-86-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:79:13-37
+86-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:79:13-37
 87            android:screenOrientation="sensorLandscape" />
-87-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:80:13-56
+87-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:80:13-56
 88
 89        <!--
 90             评论改为右侧悬浮小窗（CommentDialogFragment），
@@ -165,66 +165,66 @@
 97             入口在设置页，不参与正常业务流程。
 98        -->
 99        <activity
-99-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:88:9-91:86
+99-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:88:9-91:86
 100            android:name="com.example.douyintv.WhiteTestActivity"
-100-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:88:19-52
+100-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:88:19-52
 101            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
-101-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:91:13-83
+101-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:91:13-83
 102            android:exported="false"
-102-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:89:13-37
+102-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:89:13-37
 103            android:screenOrientation="sensorLandscape" />
-103-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:90:13-56
+103-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:90:13-56
 104
 105        <!--
 106             接口自检页：实测分类/搜索候选接口，结果直接显示在屏幕上。
 107             纯诊断用途，入口在设置页。
 108        -->
 109        <activity
-109-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:95:9-98:86
+109-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:95:9-98:86
 110            android:name="com.example.douyintv.ApiProbeActivity"
-110-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:95:19-51
+110-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:95:19-51
 111            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
-111-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:98:13-83
+111-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:98:13-83
 112            android:exported="false"
-112-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:96:13-37
+112-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:96:13-37
 113            android:screenOrientation="sensorLandscape" />
-113-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:97:13-56
+113-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:97:13-56
 114
 115        <!-- 关于页：作者 / 主页二维码 / 签名校验（设置 -> 关于） -->
 116        <activity
-116-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:101:9-104:86
+116-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:101:9-104:86
 117            android:name="com.example.douyintv.AboutActivity"
-117-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:101:19-48
+117-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:101:19-48
 118            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
-118-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:104:13-83
+118-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:104:13-83
 119            android:exported="false"
-119-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:102:13-37
+119-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:102:13-37
 120            android:screenOrientation="sensorLandscape" />
-120-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:103:13-56
+120-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:103:13-56
 121
 122        <service
-122-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:106:13-77
+122-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:106:13-77
 123            android:name="com.example.douyintv.PlayService"
-123-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:106:22-49
+123-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:106:22-49
 124            android:exported="false" />
-124-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:106:50-74
+124-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:106:50-74
 125
 126        <!-- 在线更新安装：文件 URI 必须走 FileProvider（targetSdk 26 禁止裸 file://） -->
 127        <provider
 128            android:name="androidx.core.content.FileProvider"
-128-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:110:17-66
+128-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:110:17-66
 129            android:authorities="com.example.douyintv.fileprovider"
-129-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:111:17-68
+129-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:111:17-68
 130            android:exported="false"
-130-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:112:17-41
+130-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:112:17-41
 131            android:grantUriPermissions="true" >
-131-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:113:17-51
+131-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:113:17-51
 132            <meta-data
-132-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:114:17-116:58
+132-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:114:17-116:58
 133                android:name="android.support.FILE_PROVIDER_PATHS"
-133-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:115:21-71
+133-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:115:21-71
 134                android:resource="@xml/file_paths" />
-134-->E:\Documents\GitHub\douyintv\app\src\main\AndroidManifest.xml:116:21-55
+134-->D:\douyintv\douyintv\douyintv\app\src\main\AndroidManifest.xml:116:21-55
 135        </provider>
 136    </application>
 137
