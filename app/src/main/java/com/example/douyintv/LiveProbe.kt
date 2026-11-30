@@ -227,18 +227,15 @@ object LiveProbe {
                 }
 
                 // ---------- FLV ----------
+                // ★ 2.48 修复直播无画面：本工程 ExoPlayer 2.18.1 只有 core + hls，没有
+                //   FLV 解封装器 —— ProgressiveMediaSource 播 FLV 只会连上却永远不出首帧。
+                //   此前这里把「H.264 FLV」判成 GRADE_H264_FLV(最优)，probeOne 一旦遇到就
+                //   return 把它设为首选直连，正是「直播有数据但没画面」的根因。
+                //   现在所有 FLV 一律判 DEAD，探测只认 HLS（.ts 分片，HlsMediaSource 原生可播）。
                 if (len < 13 || buf[0] != 'F'.code.toByte() || buf[1] != 'L'.code.toByte() ||
                     buf[2] != 'V'.code.toByte()
                 ) return Verdict(GRADE_DEAD, "", "不是 FLV")
-                val codec = videoCodecId(buf, len)
-                return when {
-                    codec == 12.0 -> Verdict(GRADE_DEAD, "", "HEVC(FLV 解不了)")
-                    codec == 7.0 -> Verdict(GRADE_H264_FLV, CODEC_H264, "H.264")
-                    codec > 0.0 -> Verdict(GRADE_DEAD, "", "未知编码($codec)")
-                    else -> Verdict(
-                        GRADE_FLV_UNKNOWN, "", "FLV 无 videocodecid(可能纯音频)"
-                    )
-                }
+                return Verdict(GRADE_DEAD, "", "FLV(本工程无解码器，跳过)")
             }
         } catch (t: Throwable) {
             // 超时 / 连接重置 → 没探清，不算「播不了」

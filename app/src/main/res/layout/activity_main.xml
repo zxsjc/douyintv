@@ -73,23 +73,6 @@
             android:orientation="horizontal" />
     </HorizontalScrollView>
 
-    <!-- 精选二级分类条（仅精选频道显示，其余频道 GONE） -->
-    <HorizontalScrollView
-        android:id="@+id/subTabScroll"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingLeft="@dimen/tv_content_padding"
-        android:paddingRight="@dimen/tv_content_padding"
-        android:scrollbars="none"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/subTabContainer"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
     <!-- 内容区 -->
     <FrameLayout
         android:layout_width="match_parent"

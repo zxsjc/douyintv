@@ -4,6 +4,42 @@
 > 每版留档：源码备份在 _BACKUP_Dtv_v<版本>，APK 留档在 artifacts/apk/TVDouyinNative/。
 > 版本号规则：十进制小进位（1.99 → 2.00 → 2.01）；versionCode 单调递增（Android 升级判断）。
 
+## 2.48（versionCode 152）
+
+**直播有画面修复**（真机反馈：正常播放时只有紫红渐变、无视频画面）。
+
+沙箱实测定位：抖音 FLV/HLS 流本身**都真实可取**（FLV 头 `FLV\x01`、HLS m3u8 分片正常），问题在播放端。本工程 ExoPlayer 2.18.1 只引入了 `exoplayer-core` + `exoplayer-hls`，**没有 FLV 解封装器**，`ProgressiveMediaSource` 播 FLV 只会连上却永远出不了首帧。而 `LiveProbe` 却把「H.264 FLV」判成最优线路（`GRADE_H264_FLV`），`probeOne` 遇到即 return 把它设为首选直连；播放页信任探测结论、首帧看门狗又因"这条被标记为最优"不换线 ⇒ 一直停在紫帧。
+
+- `DouyinApi.fetchLiveRooms` / `fetchFollowLiveRooms`：同清晰度线路顺序改为 **HLS 优先、FLV 兜底**（原来注释写 HLS 优先但代码是 FLV 优先，注释与实现矛盾）。
+- `LiveProbe.check`：所有 FLV 一律判 `GRADE_DEAD`，探测只认 HLS（.ts，HlsMediaSource 原生支持）；杜绝 FLV 被顶成首选。
+- 播放页 `startPlay` 的 HLS→`HlsMediaSource`、FLV→`ProgressiveMediaSource` 分支不变；主线路已成 HLS，能正常出首帧。
+- 版本号 2.47 → 2.48（versionCode 151 → 152）。
+
+## 2.47（versionCode 151）
+
+**精选分类模块整条下线**（按最初约定：官方接口不通就删除该模块及全部相关代码）。
+
+真机自检【6】【8】【10】+ 沙箱直连复测均确认：`/aweme/v2/web/module/feed/` 恒返回 HTTP 404 `Unsupported path(Janus)`（带/不带尾斜杠、带/不带签名与全套 Header 都一样），是**网关层面的端点封禁**；【9】v1 端点 200 空 body（需额外的 msToken SDK 签名）；【7】`tab/feed?tag_id` 服务端忽略 tag_id → 各分类内容雷同。结论：当前已无任何可用接口能拿到真正按分类筛选的精选流，非代码问题。
+
+- `MainActivity`：删除 `FEATURED_TAB` 精选频道、二级分类条（`subTabScroll`/`subTabContainer`/`subTabViews`）、`loadFeatured` 及焦点/分页/换一批/默认加载中的所有精选分支；频道仅保留「推荐 / 直播」。
+- `DouyinApi`：删除 `fetchFeatured` / `fetchFeaturedCategories` / `featuredCategoriesFallback` / `FeaturedCategory` / `tabFeedByTag` / `moduleFeedByTag` / `requestJson` / `parseAwemeList` / `channelSigned` / `channelUa` / `channelReferer` 及精选常量；保留互动功能复用的 `cookieValue` / `verifyFp`。
+- `activity_main.xml`：删除二级分类栏 `subTabScroll` / `subTabContainer`。
+- 自检页：删除【5】-[10] 精选接口探测（接口已确定不通），保留【0】基线 /【1】tab/feed /【2】-[4] 搜索候选。
+- 版本号 2.46.5 → 2.47（versionCode 150 → 151）。
+
+## 2.46.5（versionCode 150）
+
+**分类内容乱象根因修复**：此前分类内容全部走 `tab/feed?tag_id=xxx`，但笔记明确 `tab/feed` 只在 tag_id 为空（「全部」）时使用，**服务端会忽略 tag_id** → 各分类返回同一批推荐流，看起来与分类无关。
+
+- `fetchFeatured` 改回 **module/feed 优先**（唯一支持 tag_id 分类过滤的端点），tab/feed 降为兜底；「全部」仍走推荐流。
+- 去掉永久熔断 `featuredApiOk`：改为每轮都重试官方接口，仅本轮失败时降级本地过滤，接口恢复后自动出真分类。
+- 自检页新增 3 组 module/feed 救活探测，定位 404(Janus) 卡在哪层：
+  - 【8】v2 + 官方全套 Header（Seo-Flag / sec-ch-ua / uifid / Sec-Fetch-*）
+  - 【9】v1 端点
+  - 【10】干净请求（无签名无 Cookie）
+
+**下一步**：真机跑自检看【8】【9】【10】——若某项 status_code=0 且有 aweme_list，说明那层可放行，据此把对应 header/端点接入 `moduleFeedByTag`；若三项全 404，则纯 HTTP 无解，需走 WebView 拦截桥（方案 B）或砍掉分类（方案 C）。
+
 ## 2.46.4（versionCode 149）
 
 - 幕光背景默认改为**关**（真机反馈纯黑边更自然）；功能保留，设置页可随时打开。

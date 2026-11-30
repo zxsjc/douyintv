@@ -94,16 +94,16 @@ class MainActivity : Activity() {
     // 频道定义
     // ================================================================
     /** ★ 2.42：关注流频道整条下线 —— 「关注」改成入口（原来是「我的关注」作者列表）。
-     * ★ 2.45.3：精选频道恢复 —— 按 myDV 逆向笔记用 a_bogus 全套签名请求官方
-     *   module/feed；接口不通时自动降级「推荐流 + 本地关键词过滤」，不空页。 */
+     * ★ 2.47：精选频道整条下线 —— 官方 module/feed 分类接口已被网关封禁（404
+     *   Unsupported path(Janus)），tab/feed 忽略 tag_id 导致各分类内容雷同。
+     *   按最初约定删除走不通的精选模块及相关全部代码，只保留「推荐 / 直播」。 */
     private val LIVE_TAB = "直播"
-    private val FEATURED_TAB = "精选"
 
     /** 自动刷新周期（5 分钟） */
     private val AUTO_REFRESH_MS = 5 * 60 * 1000L
 
-    /** 频道标签：推荐 / 精选 / 直播 */
-    private val TAB_NAMES: List<String> = listOf("推荐", FEATURED_TAB, LIVE_TAB)
+    /** 频道标签：推荐 / 直播 */
+    private val TAB_NAMES: List<String> = listOf("推荐", LIVE_TAB)
 
     /** 直播列表分页状态（接口一次只给 6 个房间，offset 递增继续拉） */
     /** 直播最多翻几页（4 页 ≈ 24 个房间，够翻也够省流量） */
@@ -124,19 +124,7 @@ class MainActivity : Activity() {
 
     private lateinit var tabScroll: View
     private lateinit var tabContainer: android.widget.LinearLayout
-    /** ★ 精选二级分类条（全部/游戏/…/美妆穿搭） */
-    private lateinit var subTabScroll: View
-    private lateinit var subTabContainer: android.widget.LinearLayout
-    private val subTabViews = ArrayList<TextView>()
-    private var featuredCats: List<DouyinApi.FeaturedCategory> = emptyList()
-    private var featuredCatIndex = 0
     private var lastCursor = 0L
-    /** ★ 精选频道分页页码（module/feed 用 refresh_index，从 1 开始） */
-    private var featuredPage = 1
-    /** 精选已展示的 aweme_id（最近 10 条拼进 presented_ids 去重） */
-    private val featuredPresented = ArrayList<String>()
-    /** 精选接口是否可用：false 后降级「推荐流 + 本地关键词过滤」 */
-    private var featuredApiOk = true
     private var hasMore = true
 
     /** 频道自动刷新：停在顶部时每 5 分钟换一批 */
@@ -535,8 +523,6 @@ class MainActivity : Activity() {
 
         tabScroll = findViewById(R.id.tabScroll)
         tabContainer = findViewById(R.id.tabContainer) as android.widget.LinearLayout
-        subTabScroll = findViewById(R.id.subTabScroll)
-        subTabContainer = findViewById(R.id.subTabContainer) as android.widget.LinearLayout
         placeholder = findViewById(R.id.placeholder)
         pbLoading = findViewById(R.id.pbLoading) as ProgressBar
         tvPlaceholder = findViewById(R.id.tvPlaceholder) as TextView
@@ -558,22 +544,12 @@ class MainActivity : Activity() {
      */
     private fun wireFocusTopology() {
         val row = rowViews
-        // ★ 精选频道：频道 Tab ↓ 先到二级分类条，二级条 ↓ 再到网格
-        val featured = activeCategory == FEATURED_TAB && subTabViews.isNotEmpty()
         for (i in row.indices) {
             row[i].nextFocusLeftId = row[(i - 1 + row.size) % row.size].id
             row[i].nextFocusRightId = row[(i + 1) % row.size].id
-            row[i].nextFocusDownId = if (featured) subTabViews[0].id else R.id.gridView
+            row[i].nextFocusDownId = R.id.gridView
         }
         if (row.isNotEmpty()) gridView.nextFocusLeftId = row[0].id
-        // 二级分类条：左右循环，↓ 进网格，↑ 回一级当前选中频道 Tab
-        for (i in subTabViews.indices) {
-            subTabViews[i].nextFocusLeftId = subTabViews[(i - 1 + subTabViews.size) % subTabViews.size].id
-            subTabViews[i].nextFocusRightId = subTabViews[(i + 1) % subTabViews.size].id
-            subTabViews[i].nextFocusDownId = R.id.gridView
-            subTabViews[i].nextFocusUpId = tabViews.getOrNull(TAB_NAMES.indexOf(activeCategory))?.id
-                ?: View.NO_ID
-        }
     }
 
     private fun openSearch() {
@@ -597,13 +573,8 @@ class MainActivity : Activity() {
     private var exitArmedAt = 0L
     private val EXIT_WINDOW_MS = 2200L
 
-    /** 把焦点交回当前频道标签（推荐 / 精选 / 直播）—— 从列表里"一键回频道栏"靠它 */
+    /** 把焦点交回当前频道标签（推荐 / 直播）—— 从列表里"一键回频道栏"靠它 */
     private fun focusCurrentChannel(): Boolean {
-        // ★ 精选频道：网格 ↑ 先回到二级分类条当前选中项，再 ↑ 才是一级频道 Tab
-        if (activeCategory == FEATURED_TAB && subTabScroll.visibility == View.VISIBLE) {
-            val sv = subTabViews.getOrNull(featuredCatIndex)
-            if (sv != null && try { sv.requestFocus() } catch (_: Throwable) { false }) return true
-        }
         val idx = TAB_NAMES.indexOf(activeCategory)
         val v = tabViews.getOrNull(if (idx >= 0) idx else 0)
             ?: rowViews.firstOrNull() ?: return false
@@ -746,15 +717,12 @@ class MainActivity : Activity() {
                 val total = layoutManager.itemCount
                 val last = layoutManager.findLastVisibleItemPosition()
                 if (!hasMore || loading || total <= 0 || last < total - 3) return
-                // 直播 → 直播列表翻页；精选 → 分类流翻页；推荐 → 推荐流翻页
+                // 直播 → 直播列表翻页；推荐 → 推荐流翻页
                 when (activeCategory) {
                     LIVE_TAB -> {
                         // ★ 直播：必须是真的往下滚（dy>0）且没超过页数上限才续拉
                         //   6 个房间一屏放得下，若只看「最后可见」会一进来就无限自拉。
                         if (dy > 0 && LivePager.hasMore) loadLiveRooms(reset = false)
-                    }
-                    FEATURED_TAB -> {
-                        if (dy > 0 && hasMore) loadFeatured(reset = false)
                     }
                     else -> loadFeed(NAV_RECOMMEND, reset = false)
                 }
@@ -840,64 +808,16 @@ class MainActivity : Activity() {
         addChip("设置") { openSettings() }
         addChip("登录") { openLogin() }
 
-        // ★ 精选二级分类条（全部/游戏/…/美妆穿搭）
-        featuredCats = DouyinApi.featuredCategoriesFallback
-        buildSubTabs()
-
         markCategorySelected()
-    }
-
-    /** 构建精选二级分类条（分类列表可能后续由接口刷新，这里先建内置项） */
-    private fun buildSubTabs() {
-        if (subTabContainer.childCount == 0) {
-            for (idx in featuredCats.indices) {
-                val cat = featuredCats[idx]
-                val tv = TextView(this)
-                tv.id = View.generateViewId()
-                tv.text = cat.name
-                tv.textSize = 15f
-                tv.gravity = android.view.Gravity.CENTER
-                tv.isFocusable = true
-                tv.isFocusableInTouchMode = true
-                tv.includeFontPadding = false
-                tv.height = resources.getDimensionPixelSize(R.dimen.tab_height)
-                tv.background = resources.getDrawable(R.drawable.tab_item_bg)
-                tv.setTextColor(resources.getColorStateList(R.color.tab_text))
-                val lp = android.widget.LinearLayout.LayoutParams(
-                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                    resources.getDimensionPixelSize(R.dimen.tab_height))
-                lp.rightMargin = resources.getDimensionPixelSize(R.dimen.space_s)
-                tv.layoutParams = lp
-                tv.setOnClickListener {
-                    FocusAnim.press(tv)
-                    if (featuredCatIndex == idx && items.isNotEmpty()) return@setOnClickListener
-                    featuredCatIndex = idx
-                    markFeaturedCatSelected()
-                    loadFeatured(reset = true)
-                }
-                tv.setOnFocusChangeListener { v, has -> FocusAnim.scaleTo(v, has, 1.08f) }
-                subTabContainer.addView(tv)
-                subTabViews.add(tv)
-            }
-        }
-        markFeaturedCatSelected()
-    }
-
-    /** 二级分类选中态 + 显隐（仅精选频道显示） */
-    private fun markFeaturedCatSelected() {
-        subTabViews.forEachIndexed { i, tv -> tv.isSelected = i == featuredCatIndex }
-        subTabScroll.visibility = if (activeCategory == FEATURED_TAB) View.VISIBLE else View.GONE
     }
 
     private fun onCategoryClick(name: String) {
         if (activeCategory == name && items.isNotEmpty()) return
         activeCategory = name
         markCategorySelected()
-        markFeaturedCatSelected()   // ★ 二级分类条只在精选频道显示
         tvSectionTitle.text = name   // ★ 顶栏标题随频道切换
         when (name) {
             LIVE_TAB -> loadLiveRooms(reset = true)
-            FEATURED_TAB -> loadFeatured(reset = true)
             else -> loadFeed(NAV_RECOMMEND, reset = true)
         }
         // ★ 点完标签不要抢焦点 ★
@@ -917,25 +837,14 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 分类内容加载 —— 直接用搜索接口（真分类）
-     *
-     * 改前：拉若干轮推荐流再按关键词过滤，命中随机、常常空手 —— 用户吐槽
-     *       "只从推荐流里选，分了个寂寞"。
-     * 改后：分类名直接当关键词打搜索接口（搜索已实测可用：登录 Cookie +
-     *       干净参数，不带任何签名），点「美食」就是真的美食内容。
-     *
-     * 「推荐」档不走搜索，仍是推荐流。
-     */
-    /**
      * 换一批 / 刷新当前频道。
-     * · 关注 → 重拉关注流首页
      * · 推荐 → 重拉推荐流（它本身就「每次请求都是新内容」，等于换一批）
+     * · 直播 → 重拉直播间列表
      */
     private fun refreshChannel(nextBatch: Boolean, silent: Boolean = false) {
         if (!uiReady || loading) return
         when (activeCategory) {
             LIVE_TAB -> loadLiveRooms(reset = true)
-            FEATURED_TAB -> loadFeatured(reset = true)
             else -> loadFeed(NAV_RECOMMEND, reset = true)
         }
         try { gridView.scrollToPosition(0) } catch (_: Throwable) {}
@@ -987,7 +896,6 @@ class MainActivity : Activity() {
     private fun loadDefaultChannel(reset: Boolean) {
         when (activeCategory) {
             LIVE_TAB -> loadLiveRooms(reset = reset)
-            FEATURED_TAB -> loadFeatured(reset = reset)
             else -> loadFeed(NAV_RECOMMEND, reset = reset)
         }
     }
@@ -1107,129 +1015,6 @@ class MainActivity : Activity() {
     // ================================================================
     // 数据加载
     // ================================================================
-    /**
-     * ★ 2.45.3 精选频道加载。
-     * 主路径：module/feed（a_bogus 全套签名）+ channel/setting 分类。
-     * 降级：官方接口不通（风控 / 404 / 空）→ 拉推荐流 + 按分类名本地关键词过滤，
-     *       保证不空页（沿用旧版被验证过的兜底策略）。
-     */
-    private fun loadFeatured(reset: Boolean) {
-        val gen = ++loadGen
-        loading = true
-        val cat = featuredCats.getOrNull(featuredCatIndex)
-        val tagId = cat?.tagId ?: ""
-        val catName = cat?.name ?: "全部"
-        if (reset) {
-            items.clear()
-            adapter.notifyDataSetChanged()
-            featuredPage = 1
-            featuredPresented.clear()
-            hasMore = true
-            showPlaceholder("正在加载精选 · $catName…", loading = true, showRetry = false)
-            tvCount.text = ""
-        } else {
-            tvHint.text = "加载更多精选…"
-        }
-
-        Thread {
-            var result: DouyinApi.FeedResult? = null
-            var degraded = false
-            var apiErr: String? = null
-            try {
-                val cookie = Prefs.getCookie(this)
-                // ★ 首屏顺带刷新分类列表（失败 DouyinApi 内部已回退内置 17 项）
-                if (reset && featuredCatIndex == 0) {
-                    try {
-                        val fresh = DouyinApi.fetchFeaturedCategories(cookie)
-                        if (fresh.isNotEmpty() && fresh.size == featuredCats.size) {
-                            featuredCats = fresh
-                        }
-                    } catch (_: Exception) {}
-                }
-                // 主路径：官方分类流
-                if (featuredApiOk || tagId.isBlank()) {
-                    result = DouyinApi.fetchFeatured(cookie, tagId, featuredPage, featuredPresented)
-                    if (result == null) {
-                        apiErr = DouyinApi.lastError
-                        // ★ 官方接口不通 → 记住并对本频道降级
-                        if (tagId.isNotBlank()) {
-                            featuredApiOk = false
-                            degraded = true
-                            Log.w(TAG, "精选官方流不通（$apiErr）→ 降级推荐流过滤")
-                        }
-                    }
-                } else {
-                    degraded = true
-                }
-                // 降级路径：推荐流 + 本地关键词过滤
-                if (result == null) {
-                    val kw = if (catName == "全部" || catName == "公开课") "" else catName
-                    var cursor = 0L
-                    var rounds = 0
-                    val acc = ArrayList<DouyinApi.VideoItem>()
-                    while (rounds < 3) {
-                        val r = DouyinApi.fetchFeed(cookie, cursor, 20) ?: break
-                        if (r.videos.isEmpty()) break
-                        if (kw.isBlank()) {
-                            acc.addAll(r.videos)
-                        } else {
-                            for (v in r.videos) {
-                                if (v.desc.contains(kw, true) || v.author.contains(kw, true)) acc.add(v)
-                            }
-                        }
-                        cursor = r.maxCursor
-                        rounds++
-                        if (acc.size >= 12) break
-                        if (!r.hasMore) break
-                    }
-                    // 关键词一项都没命中：退回纯推荐流，绝不空页
-                    if (acc.isEmpty() && kw.isNotBlank()) {
-                        try {
-                            DouyinApi.fetchFeed(cookie, 0L, 20)?.let { acc.addAll(it.videos) }
-                        } catch (_: Exception) {}
-                    }
-                    result = DouyinApi.FeedResult(acc, cursor, true)
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "精选异常", e)
-                apiErr = e.message
-            }
-
-            val r = result
-            handler.post {
-                if (gen != loadGen || isFinishing) return@post
-                loading = false
-                if (r != null && r.videos.isNotEmpty()) {
-                    // 记录已展示 id 供下一页 presented_ids 去重
-                    for (v in r.videos) {
-                        if (featuredPresented.size >= 50) featuredPresented.removeAt(0)
-                        featuredPresented.add(v.awemeId)
-                    }
-                    if (reset) adapter.replaceAll(ArrayList(r.videos)) else adapter.append(r.videos)
-                    featuredPage++
-                    hasMore = r.hasMore
-                    hidePlaceholder()
-                    gridView.visibility = View.VISIBLE
-                    tvCount.text = "共 ${adapter.size()} 条"
-                    tvHint.text = if (degraded) "精选接口受限 · 已用推荐流筛选"
-                        else if (hasMore) "↓ 继续加载" else "已到底"
-                    Log.d(TAG, "精选载入 ${r.videos.size} 条${if (degraded) "（降级）" else ""}")
-                } else if (reset) {
-                    val diag = buildDiagnosis(true)
-                    showPlaceholder(
-                        if (apiErr != null) "精选暂时无法加载（$apiErr）\n\n稍后再试或换「推荐」"
-                        else "这里还没有内容\n\n换个分类试试？",
-                        loading = false, showRetry = true
-                    )
-                    gridView.visibility = View.GONE
-                } else {
-                    tvHint.text = "没有更多了"
-                    hasMore = false
-                }
-            }
-        }.start()
-    }
-
     private fun loadFeed(nav: Int, reset: Boolean) {
         // ★ 同上：抢占式，靠代际丢弃迟到的旧响应
         val gen = ++loadGen
