@@ -299,6 +299,20 @@ class MainActivity : Activity() {
                         android.widget.Toast.LENGTH_LONG
                     ).show()
                 } catch (_: Throwable) {}
+                // ★ 2.45.2 自动导出一份到公开目录（Download / 外存根），文件管理器可见：
+                //   老盒子安装器闪退时，可从文件管理器直接点这份手动安装。
+                Thread {
+                    val path = try { UpdateChecker.exportApk(this) } catch (_: Throwable) { null }
+                    if (path != null) handler.post {
+                        try {
+                            android.widget.Toast.makeText(
+                                this,
+                                "已导出安装包副本（文件管理器可见）：$path",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        } catch (_: Throwable) {}
+                    }
+                }.start()
                 if (uiForeground && !isFinishing) maybeOfferInstall()
             }
         }.start()

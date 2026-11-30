@@ -24,6 +24,14 @@
     -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!--
+         ★ 2.45.2 更新包导出：把下载好的 update.apk 复制到公开目录（文件管理器可见），
+         供老盒子安装器闪退时手动安装。目标机 Android 4.2 是安装时权限，
+         Android 6+ 理论上要运行时授权 —— 导出失败会静默跳过，不影响主流程。
+    -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+
     <application
         android:name="com.example.douyintv.App"
         android:allowBackup="false"

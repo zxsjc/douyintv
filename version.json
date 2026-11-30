@@ -2,8 +2,8 @@
     "versionCode": 145,
     "versionName": "2.45",
     "apkUrl": "https://github.com/zxsjc/douyintv/releases/download/2.45/Dtv-2.45-debug.apk",
-    "sha256": "8df985760a1544bce36d783c8d267d7b228a3043fba3ef80c68c34e39f642318",
-    "size": 11600263,
+    "sha256": "dcb880cae31819e1f2fbd8eb8e03d930288dfb072f00b6f843d58c99cb5c8b77",
+    "size": 8036787,
     "notes": "1. 新增「锁屏后台播放」\n2. 修复审查发现的问题\n3. 真机反馈修复：设置页 / 接口自检页显示与滚动",
     "force": false
 }

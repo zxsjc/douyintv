@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.Settings
 import android.util.Log
 import org.json.JSONObject
@@ -195,19 +196,21 @@ object UpdateChecker {
      * onProgress(0..100)；成功返回文件，失败返回 null。
      */
     /**
-     * 下载地址候选：GitHub 直连 + 国内加速镜像。
-     * GitHub 的 release 资源域名在部分网络下会 404/断流，直连失败就自动换镜像重试，
-     * 避免「检查到新版本却永远下载失败」。
+     * 下载地址候选：★ 2.45.2 改为「镜像优先」★。
+     * 国内网络直连 GitHub 的 release 资源普遍只有几十 KB/s 甚至断流，
+     * 镜像（反代加速）通常能跑满带宽 —— 所以镜像排前面，直连垫底兜底。
+     * 镜像站点时有失效，多备几个，逐个换着试。
      */
     private fun mirrors(url: String): List<String> {
         if (url.isBlank()) return emptyList()
-        val list = arrayListOf(url)
         val gh = url.contains("github.com", true) || url.contains("githubusercontent.com", true)
-        if (gh) {
-            list.add("https://ghfast.top/" + url)
-            list.add("https://gh-proxy.com/" + url)
-        }
-        return list
+        if (!gh) return listOf(url)
+        return listOf(
+            "https://ghfast.top/" + url,
+            "https://gh-proxy.com/" + url,
+            "https://ghproxy.net/" + url,
+            url                                    // 直连垫底：能翻墙 / 海外网络时也不差
+        )
     }
 
     /** 粗校验：够大且是 zip(APK) 头。网关拦截/错误页会返回 HTML，绝不能拿去安装 */
@@ -259,6 +262,12 @@ object UpdateChecker {
         return null
     }
 
+    /**
+     * ★ 2.45.2 支持断点续传：已有半截文件时发 Range 请求接着下，不再从头重来。
+     *   · 服务器返回 206 → 追加续传；
+     *   · 服务器不支持（回 200）→ 删掉半截从头下；
+     *   · 下完后 looksLikeApk + SHA-256 双重校验兜底，坏文件混不进来。
+     */
     private fun downOne(ctx: Context, apkUrl: String, target: File, onProgress: (Int) -> Unit): File? {
         return try {
             val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
@@ -267,22 +276,33 @@ object UpdateChecker {
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "DTV-Updater")
             }
+            var base = 0L                       // 已有字节数（续传起点）
+            if (target.exists() && target.length() > 0) {
+                base = target.length()
+                conn.setRequestProperty("Range", "bytes=$base-")
+            }
+            conn.connect()
+            // 206 = 支持续传；200 = 服务器从头发，半截文件必须作废
+            val resuming = conn.responseCode == 206 && base > 0
+            if (!resuming) base = 0L
+            if (target.exists() && !resuming) target.delete()
             // ★ contentLengthLong 是 API 24；目标机 4.2 上没有。
             //   用 Content-Length 响应头解析（API 1 就有），拿不到再退化成 contentLength。
             val headerLen = conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull()
             @Suppress("DEPRECATION")
             val legacyLen = conn.contentLength.toLong()
-            val total = (headerLen ?: legacyLen).coerceAtLeast(0L)
+            val thisLeg = (headerLen ?: legacyLen).coerceAtLeast(0L)
+            val total = (base + thisLeg).coerceAtLeast(0L)
             conn.inputStream.use { input ->
-                target.outputStream().use { out ->
-                    val buf = ByteArray(128 * 1024)
+                java.io.FileOutputStream(target, resuming).use { out ->
+                    val buf = ByteArray(256 * 1024)
                     var got = 0L
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
                         got += n
-                        if (total > 0) onProgress((got * 100 / total).toInt())
+                        if (total > 0) onProgress(((base + got) * 100 / total).toInt())
                     }
                 }
             }
@@ -292,6 +312,53 @@ object UpdateChecker {
             Log.e(TAG, "下载失败: ${e.message}")
             null
         }
+    }
+
+    /**
+     * ★ 2.45.2 更新包导出：把已下载好的 update.apk 复制一份到【公开目录】，
+     * 文件管理器 / U 盘都能直接看到并手动安装 —— 应对老盒子系统安装器
+     * 闪退、或「一提示更新就退出」装不上的情况。
+     * 目标目录依次尝试：公开 Download 目录 → 外存根目录 → 应用外部私有目录。
+     * 成功返回导出文件绝对路径，失败（无包 / 无存储权限 / 无外存）返回 null。
+     */
+    fun exportApk(ctx: Context): String? {
+        val src = downloadedApk(ctx) ?: return null
+        val name = "Dtv-" + BuildConfig.VERSION_NAME + "-update.apk"
+        val dirs = ArrayList<File>()
+        try {
+            @Suppress("DEPRECATION")
+            dirs.add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
+        } catch (_: Throwable) {}
+        try {
+            @Suppress("DEPRECATION")
+            dirs.add(Environment.getExternalStorageDirectory())
+        } catch (_: Throwable) {}
+        try { ctx.getExternalFilesDir(null)?.let { dirs.add(it) } } catch (_: Throwable) {}
+        for (d in dirs) {
+            try {
+                if (!d.exists() && !d.mkdirs()) continue
+                if (!d.canWrite()) continue
+                val out = File(d, name)
+                // 手写缓冲拷贝：老设备上最稳
+                src.inputStream().use { ins ->
+                    java.io.FileOutputStream(out).use { outs ->
+                        val buf = ByteArray(256 * 1024)
+                        while (true) {
+                            val n = ins.read(buf)
+                            if (n < 0) break
+                            outs.write(buf, 0, n)
+                        }
+                    }
+                }
+                if (out.length() == src.length()) {
+                    Log.i(TAG, "更新包已导出: ${out.absolutePath}")
+                    return out.absolutePath
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "导出到 ${d.absolutePath} 失败: ${e.message}")
+            }
+        }
+        return null
     }
 
     /** 计算文件 SHA-256（小写 hex） */
