@@ -1,9 +1,9 @@
 {
-    "versionCode": 142,
-    "versionName": "2.42",
-    "apkUrl": "https://github.com/zxsjc/douyintv/releases/download/2.42/Dtv-2.42-debug.apk",
-    "sha256": "0c9d538034d5577f411abf105bfda16e16c1b737d23c65fcc89e8d919959727c",
-    "size": 8023833,
-    "notes": "1. 起播直接是正常比例，不再「先全屏闪一下再缩回」\n2. 作者主页没有作品时统一显示「暂无作品」\n3. 删掉「关注」视频流频道，原「我的关注」入口改名「关注」\n4. 新增「直播」频道\n5. 上下键切条不再「先放大、再缩小、才换掉」\n6. 直播播放页支持 ↑↓ 切换直播间\n7. 宽幅视频切到竖屏视频时，竖屏第一帧不再先被拉满再缩回\n8. 直播频道：关注的主播开播了会排在最前，直播间也变多了\n9. 直播连不上 / 连上后反复「连接中断」黑屏：线路顺序重排 + 只看缓冲状态的重连策略\n10. 直播「连不上 / 连上反复黑屏」收口：源头先验 + 3 秒连接预算 + 死源即跳\n11. 修掉「点进直播间一片黑、连提示都没有」",
+    "versionCode": 153,
+    "versionName": "2.49",
+    "apkUrl": "https://github.com/zxsjc/douyintv/releases/download/2.49/Dtv-2.49-debug.apk",
+    "sha256": "f65de6bd0b1b3eb130697933ca1581fde5396ed76080df8291da0549bd0cfb48",
+    "size": 8040084,
+    "notes": "版本 2.49（versionCode 153）",
     "force": false
 }
