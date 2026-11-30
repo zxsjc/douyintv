@@ -99,6 +99,35 @@
         android:textColor="@color/btn_text"
         android:textSize="@dimen/text_body" />
 
+    <TextView
+        android:id="@+id/btnAmbientBg"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/tv_btn_height"
+        android:layout_marginBottom="@dimen/space_s"
+        android:background="@drawable/focus_chip"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:gravity="center_vertical"
+        android:paddingLeft="@dimen/space_l"
+        android:paddingRight="@dimen/space_l"
+        android:text="幕光背景：开（竖屏视频两侧用封面代替黑边，点击切换）"
+        android:textColor="@color/btn_text"
+        android:textSize="@dimen/text_body" />
+
+    <TextView
+        android:id="@+id/btnGreenEdge"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/tv_btn_height"
+        android:layout_marginBottom="@dimen/space_s"
+        android:background="@drawable/focus_chip"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:gravity="center_vertical"
+        android:paddingLeft="@dimen/space_l"
+        android:paddingRight="@dimen/space_l"
+        android:text="绿边修复：关（消除画面边缘绿条，点击切换）"
+        android:textColor="@color/btn_text"
+        android:textSize="@dimen/text_body" />
 
     <TextView
         android:id="@+id/btnProbe"

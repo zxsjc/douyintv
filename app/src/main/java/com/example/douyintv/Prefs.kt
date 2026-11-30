@@ -25,6 +25,15 @@ object Prefs {
         ctx(context).edit().remove(KEY_COOKIE).apply()
     }
 
+    // ---- ★ 2.45.3 视频显示增强 ----
+    /** 绿边修复：Surface 缓冲宽按 64 像素对齐（myDV 逆向笔记方案），默认关 */
+    fun getGreenEdgeFix(): Boolean = App.appContext()?.let { ctx(it).getBoolean("green_edge_fix", false) } ?: false
+    fun setGreenEdgeFix(context: Context, v: Boolean) = ctx(context).edit().putBoolean("green_edge_fix", v).apply()
+
+    /** 幕光背景：竖屏视频两侧用封面模糊图代替纯黑边。★ 默认关（真机反馈黑边更自然），设置页可开 */
+    fun getAmbientBg(): Boolean = App.appContext()?.let { ctx(it).getBoolean("ambient_bg", false) } ?: false
+    fun setAmbientBg(context: Context, v: Boolean) = ctx(context).edit().putBoolean("ambient_bg", v).apply()
+
     // ---- 浏览器真实 UA（登录推送时由推送页 JS 捕获）----
     // ★ 写操作（点赞/评论）风控要求：请求 UA 必须与登录会话的浏览器一致，
     //   否则按「异地登录」处理 → 踢下线网页端 + 返回未登录。

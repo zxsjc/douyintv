@@ -5,6 +5,15 @@
     android:layout_height="match_parent"
     android:background="#FF000000">
 
+    <!-- ★ 2.45.3 幕光背景：竖屏视频两侧用封面模糊图代替纯黑边（默认显示，代码按开关/朝向控制） -->
+    <!-- 放在最底层、铺满全屏；视频容器盖在它上面，只有两侧留白处能看到 -->
+    <ImageView
+        android:id="@+id/ambientBg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
     <!-- ★ 核心：直接 SurfaceView 铺满全屏，不做任何比例约束 -->
     <!-- 旧版 AspectFrame 嵌套导致 Mali450 SurfaceFlinger 合成失败 → 黑方块 -->
     <!-- ★ 比例容器：按视频真实比例约束显示区域 ★

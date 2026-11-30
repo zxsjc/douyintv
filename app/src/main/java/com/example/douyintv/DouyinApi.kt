@@ -2465,6 +2465,244 @@ object DouyinApi {
         }
     }
 
+    // ================================================================
+    // ★ 2.45.3 精选频道（模块 feed + 分类，来自 myDV 逆向笔记）
+    //   设计：默认用 a_bogus 全套签名请求官方接口；一旦被风控（404/空/状态码异常），
+    //   返回 null 由 UI 自动降级「推荐流 + 本地关键词过滤」，绝不空页。
+    // ================================================================
+
+    /** 精选分类：名称 + tag_id（tag_id 空串代表「全部」，走推荐流） */
+    data class FeaturedCategory(val name: String, val tagId: String)
+
+    /** 内置 17 项（笔记抓包顺序），接口拉取失败时兜底 */
+    val featuredCategoriesFallback: List<FeaturedCategory> = listOf(
+        FeaturedCategory("全部", ""),
+        FeaturedCategory("公开课", "100000"),
+        FeaturedCategory("游戏", "300205"),
+        FeaturedCategory("二次元", "300206"),
+        FeaturedCategory("音乐", "300209"),
+        FeaturedCategory("影视", "300215"),
+        FeaturedCategory("美食", "300204"),
+        FeaturedCategory("知识", "300213"),
+        FeaturedCategory("小剧场", "300214"),
+        FeaturedCategory("生活vlog", "300216"),
+        FeaturedCategory("体育", "300207"),
+        FeaturedCategory("旅行", "300221"),
+        FeaturedCategory("亲子", "300217"),
+        FeaturedCategory("动物", "300220"),
+        FeaturedCategory("三农", "300219"),
+        FeaturedCategory("汽车", "300228"),
+        FeaturedCategory("美妆穿搭", "300222")
+    )
+
+    /**
+     * 拉精选分类列表：GET /aweme/v1/web/home/channel/setting/
+     * 成功返回接口下发的 (ch_name, tag_id)，空 tag_id 统一归并到「全部」去重；
+     * 失败返回内置 17 项兜底（不影响用户使用）。
+     */
+    fun fetchFeaturedCategories(cookie: String): List<FeaturedCategory> {
+        try {
+            val (query, ua) = channelSigned("channel=channel_pc_web", cookie)
+            val req = Request.Builder()
+                .url("https://www.douyin.com/aweme/v1/web/home/channel/setting/?$query")
+                .header("User-Agent", ua)
+                .header("Referer", "https://www.douyin.com/jingxuan")
+                .header("Accept", "application/json, text/plain, */*")
+                .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+                .build()
+            val resp = exec(req)
+            resp.use { r ->
+                val body = r.body()?.string() ?: ""
+                if (r.code() != 200 || body.isBlank()) {
+                    Log.w(TAG, "分类列表 HTTP ${r.code()} 空体 → 用内置")
+                    return featuredCategoriesFallback
+                }
+                val root = JSONObject(body)
+                if (root.optInt("status_code", -1) != 0) {
+                    Log.w(TAG, "分类列表 status_code=${root.optInt("status_code")} → 用内置")
+                    return featuredCategoriesFallback
+                }
+                val arr = root.optJSONArray("data") ?: return featuredCategoriesFallback
+                val out = ArrayList<FeaturedCategory>()
+                val seen = HashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val name = o.optString("ch_name", "")
+                    if (name.isBlank()) continue
+                    val tag = o.optString("tag_id", "")
+                    val key = if (tag.isBlank()) "__all__" else tag
+                    if (!seen.add(key)) continue
+                    out.add(FeaturedCategory(if (tag.isBlank()) "全部" else name, tag))
+                }
+                if (out.isEmpty()) return featuredCategoriesFallback
+                Log.d(TAG, "✓ 分类列表 ${out.size} 项（接口下发）")
+                return out
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "分类列表失败 ${e.message} → 用内置")
+            return featuredCategoriesFallback
+        }
+    }
+
+    /**
+     * 拉某分类的精选内容。
+     * ★ 2.46.3 真机自检结论：
+     *   · /aweme/v1/web/home/channel/setting  → 通（签名体系有效，能拿真实分类）
+     *   · /aweme/v2/web/module/feed/          → 恒 HTTP 404（Janus 网关不放行该端点，
+     *     与签名无关 —— 同一签名下 channel/setting 正常返回）
+     *   · /aweme/v1/web/tab/feed              → 通（84.9 万字符完整响应）
+     *   ⇒ 主通道改 tab/feed?tag_id=xxx；module/feed 保留为备选（网关若未来放行则自动生效）。
+     * @param tagId 分类 tag_id；空串表示「全部」→ 走 tab/feed 推荐流
+     * @param page 从 1 开始的翻页序号（refresh_index）
+     * @param presented 最近展示的 aweme_id 列表（module/feed 备选的去重参数）
+     * 返回 null 表示接口不通，UI 应降级。
+     */
+    fun fetchFeatured(cookie: String, tagId: String, page: Int, presented: List<String>): FeedResult? {
+        if (tagId.isBlank()) return fetchFeed(cookie, 0L, 15)  // 「全部」走推荐流
+        tabFeedByTag(cookie, tagId, page)?.let { return it }
+        return moduleFeedByTag(cookie, tagId, page, presented)
+    }
+
+    /** 主通道：GET /aweme/v1/web/tab/feed?tag_id=xxx —— 端点已被真机验证放行 */
+    private fun tabFeedByTag(cookie: String, tagId: String, page: Int): FeedResult? {
+        return try {
+            val extra = "tag_id=$tagId&count=10&refresh_index=$page"
+            val (query, ua) = channelSigned(extra, cookie)
+            val body = requestJson(
+                "https://www.douyin.com/aweme/v1/web/tab/feed?$query", ua,
+                "https://www.douyin.com/jingxuan", cookie, "精选tab") ?: return null
+            parseAwemeList(body, "精选tab(tag=$tagId)")
+        } catch (e: Exception) {
+            lastError = "精选tab异常: ${e.message}"
+            Log.w(TAG, "精选tab异常 ${e.message}")
+            null
+        }
+    }
+
+    /** 备选：GET /aweme/v2/web/module/feed/ —— 真机恒 404，仅在网关放行后生效 */
+    private fun moduleFeedByTag(cookie: String, tagId: String, page: Int, presented: List<String>): FeedResult? {
+        return try {
+            val ids = presented.takeLast(10).joinToString(",")
+            val raw = "{\"is_xigua_user\":0,\"danmaku_switch_status\":0,\"is_client\":false}"
+            val extra = "module_id=3003101&tag_id=$tagId&count=10&refresh_index=$page&pull_type=2" +
+                "&presented_ids=" + java.net.URLEncoder.encode(ids, "UTF-8") +
+                "&pre_item_ids=" + java.net.URLEncoder.encode(ids, "UTF-8") +
+                "&filterGids=&refer_id=&refer_type=10" +
+                "&awemePcRecRawData=" + java.net.URLEncoder.encode(raw, "UTF-8") +
+                "&seo_flag=0&install_time=" + (System.currentTimeMillis() / 1000 - 86400) +
+                "&use_lite_type=0&pre_room_ids=&xigua_user=0&active_id=&is_active_tab=false"
+            val (query, ua) = channelSigned(extra, cookie)
+            val body = requestJson(
+                "https://www.douyin.com/aweme/v2/web/module/feed/?$query", ua,
+                channelReferer(), cookie, "精选module") ?: return null
+            parseAwemeList(body, "精选module(tag=$tagId)")
+        } catch (e: Exception) {
+            lastError = "精选module异常: ${e.message}"
+            Log.w(TAG, "精选module异常 ${e.message}")
+            null
+        }
+    }
+
+    /** 公共请求：非 200 / 空体都返回 null 并记录 lastError */
+    private fun requestJson(url: String, ua: String, referer: String, cookie: String, logTag: String): String? {
+        return try {
+            val req = Request.Builder().url(url)
+                .header("User-Agent", ua)
+                .header("Referer", referer)
+                .header("Accept", "application/json, text/plain, */*")
+                .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+                .build()
+            val resp = exec(req)
+            resp.use { r ->
+                if (r.code() != 200) {
+                    lastError = "$logTag HTTP ${r.code()}"
+                    Log.w(TAG, "$logTag HTTP ${r.code()}")
+                    return null
+                }
+                val body = r.body()?.string() ?: ""
+                if (body.isBlank()) {
+                    lastError = "$logTag 空响应（风控拦截）"
+                    return null
+                }
+                body
+            }
+        } catch (e: Exception) {
+            lastError = "$logTag 异常: ${e.message}"
+            null
+        }
+    }
+
+    /** tab/feed 与 module/feed 共用的 aweme_list 解析（parseItem 复用推荐流） */
+    private fun parseAwemeList(body: String, logTag: String): FeedResult? {
+        val root = JSONObject(body)
+        val status = root.optInt("status_code", -1)
+        if (status != 0) {
+            lastError = "$logTag status_code=$status"
+            Log.w(TAG, "$logTag status_code=$status msg=${root.optString("status_msg", "")}")
+            return null
+        }
+        // 顶层没有就找 data.aweme_list（不同接口嵌套层级略有差异）
+        val list = root.optJSONArray("aweme_list")
+            ?: root.optJSONObject("data")?.optJSONArray("aweme_list")
+            ?: run {
+                lastError = "$logTag aweme_list 为空"
+                return null
+            }
+        val landscapeOnly = App.landscapeOnly()
+        val skipped = intArrayOf(0)
+        val videos = mutableListOf<VideoItem>()
+        for (i in 0 until list.length()) {
+            try {
+                val item = parseItem(list.optJSONObject(i) ?: continue, landscapeOnly, skipped)
+                if (item != null) videos.add(item)
+            } catch (e: Exception) {
+                Log.w(TAG, "$logTag 解析单条失败: ${e.message}")
+            }
+        }
+        Log.d(TAG, "✓ $logTag 解析 ${videos.size} 条")
+        return FeedResult(videos, 0L, videos.isNotEmpty())
+    }
+
+    // ================================================================
+    // ★ 2.45.3 精选接口公共签名（自检页 / 精选频道共用）
+    //   参数模板来自 myDV 2.4.52 逆向笔记：26 个基础参数 + 浏览器凭据 + a_bogus。
+    //   a_bogus 必须对未来出现在 URL 里的整串 query 逐字签名，UA 必须与发送头一致。
+    // ================================================================
+    private const val CHANNEL_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36"
+    private const val CHANNEL_BASE =
+        "device_platform=webapp&aid=6383&channel=channel_pc_web" +
+        "&update_version_code=170400&pc_client_type=1&pc_libra_divert=Windows" +
+        "&support_h265=1&support_dash=1&version_code=170400&version_name=17.4.0" +
+        "&cookie_enabled=true&screen_width=2560&screen_height=1440" +
+        "&browser_language=zh-CN&browser_platform=Win32&browser_name=Chrome" +
+        "&browser_version=147.0.0.0&browser_online=true&engine_name=Blink" +
+        "&engine_version=147.0.0.0&os_name=Windows&os_version=10&platform=PC" +
+        "&downlink=10&effective_type=4g&round_trip_time=50"
+
+    /**
+     * 生成精选类接口的完整查询串（先对整串签名，再把 a_bogus 拼到末尾）。
+     * @param extra 接口特有参数（已 URL-encoded），如 module_id=3003101&tag_id=...
+     * @return Pair(完整 query, 发送时必须使用的 UA)
+     */
+    fun channelSigned(extra: String, cookie: String): Pair<String, String> {
+        var params = extra.trimStart('&') + "&" + CHANNEL_BASE
+        val webid = cookieValue(cookie, "webid").ifBlank { Prefs.getWebid() }
+        val uifid = uifidOf(cookie)
+        val msToken = cookieValue(cookie, "msToken").ifBlank { Prefs.getMsToken() }
+        val fp = verifyFp(cookie)
+        if (webid.isNotBlank()) params += "&webid=$webid"
+        if (uifid.isNotBlank()) params += "&uifid=$uifid"
+        if (msToken.isNotBlank()) params += "&msToken=$msToken"
+        if (fp.isNotBlank()) params += "&verifyFp=$fp&fp=$fp"
+        val ab = ABogus(CHANNEL_UA).generate(params)
+        params += "&a_bogus=" + java.net.URLEncoder.encode(ab, "UTF-8")
+        return params to CHANNEL_UA
+    }
+
+    fun channelUa(): String = CHANNEL_UA
+    fun channelReferer(): String = "https://www.douyin.com/channel/300203"
+
     private fun cookieValue(cookie: String, key: String): String =
         cookie.split(";").map { it.trim() }.firstOrNull { it.startsWith(key + "=") }
             ?.substringAfter("=") ?: ""

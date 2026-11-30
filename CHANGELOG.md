@@ -4,6 +4,43 @@
 > 每版留档：源码备份在 _BACKUP_Dtv_v<版本>，APK 留档在 artifacts/apk/TVDouyinNative/。
 > 版本号规则：十进制小进位（1.99 → 2.00 → 2.01）；versionCode 单调递增（Android 升级判断）。
 
+## 2.46.4（versionCode 149）
+
+- 幕光背景默认改为**关**（真机反馈纯黑边更自然）；功能保留，设置页可随时打开。
+
+## 2.46.3（versionCode 148）
+
+真机自检结论落地：channel/setting **通**（a_bogus 签名有效）、module/feed 恒 404（Janus 网关不放行该端点，与签名无关）、tab/feed 放行。
+
+- **精选内容主通道改为 `/aweme/v1/web/tab/feed?tag_id=xxx`**（端点已验证放行）；module/feed 降为备选（网关若未来放行自动生效）；推荐流+本地过滤仍为最终兜底。
+- 自检页新增【7】tab/feed?tag_id=300205 探测项，验证带 tag_id 的分类内容。
+- `fetchFeatured` 重构：抽出 `tabFeedByTag` / `moduleFeedByTag` / `requestJson` / `parseAwemeList` 四个私有函数，解析复用推荐流 parseItem。
+
+## 2.46.1（versionCode 147）
+
+- 编译修复：`DouyinApi.fetchFeaturedCategories` 里 `ifBlank { continue }` 用了 Kotlin 实验特性「inline lambda 中 break/continue」（未 opt-in 会编译失败），改为普通 `if (name.isBlank()) continue`。
+- 自检结果文件找回修复：文件路径显示在自检日志**开头**（此前在结尾，容易漏看）；候选目录补 `/sdcard/Download` 硬编码与存储根目录兜底（部分老 ROM 的公共 Download 挂载点与文件管理器「内部存储」不一致）；全部候选失败时把最后一次的具体错误（路径 + 异常）写进日志行，状态栏显示「文件已存: 文件名」或「文件写入失败」。
+- 接口自检页：结果除屏幕显示外**同步写入外部文件**（文件管理器可直接取走发我）。
+- 自检项【0】～【6】各自独立 try-catch，任一项异常不再中断整页（此前若某项抛异常会导致后续项与「自检完成」都不执行，表现为「没有【5】【6】」）。
+
+## 2.46（versionCode 146）
+
+依据用户提供的 **myDV 2.4.52 逆向笔记**做的三项改造（笔记来自 Compose/Media3 项目，架构跑不了老盒子，只借鉴接口参数与思路，代码全部按本工程现状重写）。
+
+**① 恢复「精选」频道（a_bogus 全套签名）**
+- 新增 `DouyinApi.channelSigned()`：按笔记的 26 个基础参数 + webid/uifid/msToken/verifyFp + a_bogus 生成签名（用工程已有的 ABogus，UA 与签名必须一致）。
+- `fetchFeaturedCategories()`：GET /aweme/v1/web/home/channel/setting/ 拉真实分类（ch_name/tag_id），失败回退内置 17 项。
+- `fetchFeatured()`：GET /aweme/v2/web/module/feed/（module_id=3003101, tag_id, refresh_index 从 1 开始, presented_ids 去重）；「全部」走 tab/feed。复用 parseItem 解析，沿用 playCount 播放量显示。
+- UI：频道「推荐 / 精选 / 直播」+ 二级分类条，焦点拓扑（Tab↓分类条↓网格↑分类条）。
+- **降级保底**：官方接口一旦被风控（404/空/status 异常），自动切「推荐流 + 分类名本地过滤」，绝不空页；底栏如实提示「精选接口受限 · 已用推荐流筛选」。
+- **自检页**新增【5】channel/setting、【6】module/feed 两项探测（a_bogus 参数），真机跑一次即可判定接口是否放行，截图即可判断。
+
+**② 视频显示增强（设置页两个新开关）**
+- **幕光背景**（默认开）：竖屏视频两侧的黑边改用封面模糊图填充。为省内存，封面先下载再压到 48×48 RGB_565（约 4.6KB）拉伸放大形成天然模糊，不进主图片缓存、用完即弃——这台电视空闲内存仅 30MB，绝不让背景图跟播放器抢。
+- **绿边修复**（默认关）：按笔记方案对 Exo 引擎的 Surface 缓冲宽做 64 像素对齐 `(w+63)&-64`，消除边缘偶发绿条；只对 Exo 生效（IJK/系统播放器改 Surface 尺寸会整段重播）。关闭时 setSizeFromLayout 复位。
+
+**③ 说明**：myDV 的 FIT 等比显示 + AspectRatioFrameLayout 方案与本工程 `AspectFrame` 等价且后者已针对老 ROM 做过显式居中/防重建处理，故**未改动核心比例逻辑**；渲染方式切换（TextureView/GL）因老盒子易黑屏未引入。
+
 ## 2.45（versionCode 145）
 
 **① 下线「精选」频道**- 官方精选接口（POST /aweme/v2/web/module/feed/）恒被网关拦截，返回伪装 404 纯文本 "Unsupported path(Janus)"；综合搜索又恒 verify_check；WebView 拦截桥也无法稳定出流，最终全部降级为「推荐流 + 本地过滤」，名不副实。按需求整条删除：FeaturedBridge、module/feed / 课程接口整套代码、精选频道 Tab 与二级分类条全部移除，频道现为「推荐 / 直播」。

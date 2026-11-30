@@ -101,6 +101,8 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback, VideoEngine.Listener,
      */
 
     private lateinit var aspectFrame: AspectFrame
+    /** ★ 2.45.3 幕光背景：竖屏视频两侧用封面模糊图代替黑边 */
+    private lateinit var ambientBg: android.widget.ImageView
     private lateinit var topBar: View
     private lateinit var bottomBar: View
     private lateinit var tvAuthor: TextView
@@ -569,6 +571,7 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback, VideoEngine.Listener,
         //   能给解码器/缓冲留出余量，显著降低被系统杀掉(退回首页)的概率。
         try { ImageLoader.trimTo(2 * 1024 * 1024) } catch (_: Throwable) {}
             aspectFrame = findViewById(R.id.aspectFrame) as AspectFrame
+            ambientBg = findViewById(R.id.ambientBg) as android.widget.ImageView
             barMask = findViewById(R.id.barMask) as BlackBarMaskView
             topBar = findViewById(R.id.topBar)
             bottomBar = findViewById(R.id.bottomBar)
@@ -1851,10 +1854,33 @@ private fun cur(): DouyinApi.VideoItem? {
             showSwitchCover()
         }
         applyVideoGeometry(w, h)
+        // ★ 2.45.3 幕光背景：竖屏视频（两侧留黑边）时用封面模糊图填底；
+        //   横屏铺满时无需背景，直接隐藏省内存。
+        updateAmbientBg(w, h)
         handler.post {
             tvHint.text = "视频 ${w}×${h}　比例 ${"%.2f".format(ratio)}"
         }
         hasRenderedVideo = true
+    }
+
+    /** 幕光背景：仅「开关开 + 竖屏 + 非图文」时加载封面模糊图铺底 */
+    private fun updateAmbientBg(w: Int, h: Int) {
+        if (!::ambientBg.isInitialized) return
+        val portrait = h > w
+        if (!portrait || !Prefs.getAmbientBg()) {
+            ambientBg.visibility = View.GONE
+            ambientBg.setImageBitmap(null)
+            return
+        }
+        val item = items.getOrNull(currentIndex)
+        val cover = item?.coverUrl ?: ""
+        if (cover.isBlank()) {
+            ambientBg.visibility = View.GONE
+            return
+        }
+        ambientBg.visibility = View.VISIBLE
+        try { ImageLoader.loadBlurred(cover, ambientBg, "ambient:" + (item?.awemeId ?: cover)) }
+        catch (_: Throwable) { ambientBg.visibility = View.GONE }
     }
 
     /** 按真实视频尺寸设置容器比例 / 图层缩放（可重复调用，幂等） */
@@ -1863,6 +1889,15 @@ private fun cur(): DouyinApi.VideoItem? {
         val ratio = w.toFloat() / h.toFloat()
         val eng = currentEngine()
         try { eng.setVideoAspect(w, h) } catch (_: Throwable) {}
+        // ★ 2.45.3 绿边修复（myDV 笔记方案）：Surface 缓冲宽按 64px 对齐，
+        //   消除画面边缘偶发的绿条/白条。只对 Exo 生效（IJK/系统播放器改 Surface
+        //   尺寸会整段重播，绝不能动）。开关默认关。
+        if (Prefs.getGreenEdgeFix() && eng is ExoEngine) {
+            try {
+                holderReady?.setFixedSize((w + 63) and (64.inv()), h)
+                Log.d(TAG, "绿边修复：Surface 缓冲 ${(w + 63) and (64.inv())}x$h")
+            } catch (_: Throwable) {}
+        }
         // 弹幕只能在真实画面里飞：几何一变就重算边界（缩放在 post 里生效，故延后一拍）
         handler.postDelayed({ updateDanmakuBand() }, 350L)
         if (eng is ExoEngine) {
@@ -2095,6 +2130,8 @@ private fun cur(): DouyinApi.VideoItem? {
     // ---------------- Surface ----------------
     override fun surfaceCreated(h: SurfaceHolder) {
         holderReady = h
+        // ★ 2.45.3 绿边修复关着时，确保 Surface 缓冲跟随布局尺寸（撤销可能的旧固定尺寸）
+        try { if (!Prefs.getGreenEdgeFix()) h.setSizeFromLayout() } catch (_: Throwable) {}
         val e = currentEngine()
         if (preparedOnce && (e is ExoEngine || bgDetached)) {
             // ★ Surface 重建 → 仅重新绑定（不重播）★

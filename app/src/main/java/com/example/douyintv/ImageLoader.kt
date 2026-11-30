@@ -215,6 +215,32 @@ object ImageLoader {
         }
     }
 
+    /**
+     * ★ 2.45.3 幕光背景专用：把封面压到极小尺寸再拉伸，得到天然模糊的背景图。
+     * 48x48 RGB_565 ≈ 4.6KB，单张不进主缓存，用完即弃 —— 这台电视空闲内存只有
+     * 30MB，绝不能让背景图跟播放器抢内存。模糊是通过「先缩到 48px 再拉伸铺满」
+     * 自然形成的（ bilinear 放大），比真做 GaussianBlur 省得多。
+     */
+    fun loadBlurred(url: String?, into: ImageView, tag: String? = null) {
+        if (url.isNullOrBlank()) { into.setImageBitmap(null); return }
+        val myTag = tag ?: ("blur:" + url)
+        into.tag = myTag
+        pool.execute {
+            val small = try {
+                val big = fetch(url, 96) ?: return@execute
+                // 二次压到 48x48、RGB_565，控制到几 KB
+                val b = Bitmap.createScaledBitmap(big, 48, 48, true)
+                if (b !== big) big.recycle()
+                b.copy(Bitmap.Config.RGB_565, false)
+            } catch (_: Throwable) { null }
+            if (small == null) return@execute
+            main.post {
+                if (into.tag == myTag) into.setImageBitmap(small)
+                else small.recycle()   // 已被新视频取代，别泄漏
+            }
+        }
+    }
+
     /** 当前缓存占用（诊断用） */
     fun cacheSize(): Int = try { cache.size() } catch (_: Throwable) { 0 }
 }

@@ -35,10 +35,12 @@ class SettingsActivity : Activity() {
             val btnAbout = findViewById(R.id.btnAbout) as TextView
             val btnGear = findViewById(R.id.btnGear) as TextView
             val btnBgPlay = findViewById(R.id.btnBgPlay) as TextView
+            val btnAmbientBg = findViewById(R.id.btnAmbientBg) as TextView
+            val btnGreenEdge = findViewById(R.id.btnGreenEdge) as TextView
             val btnDmLines = findViewById(R.id.btnDmLines) as TextView
             val btnDmPos = findViewById(R.id.btnDmPos) as TextView
 
-            setupTvFocus(btnDiag, btnGear, btnBgPlay, btnProbe, btnDmLines, btnDmPos, btnAbout)
+            setupTvFocus(btnDiag, btnGear, btnBgPlay, btnAmbientBg, btnGreenEdge, btnProbe, btnDmLines, btnDmPos, btnAbout)
             // 黑方块来源诊断页入口（判定方法见 WhiteTestActivity 注释）
             btnDiag.setOnClickListener {
                 startActivity(Intent(this, WhiteTestActivity::class.java))
@@ -79,6 +81,28 @@ class SettingsActivity : Activity() {
                 btnBgPlay.text = bgLabel(v)
                 CustomToast.show(this, if (v) "锁屏后台播放已开：锁屏 / 切后台视频继续播"
                     else "锁屏后台播放已关：离开播放页即暂停")
+            }
+
+            // ★ 2.45.3 幕光背景：竖屏视频两侧用封面模糊图代替黑边（★ 2.46.4 默认关，真机反馈黑边更自然）
+            btnAmbientBg.text = "幕光背景：" + (if (Prefs.getAmbientBg()) "开" else "关") +
+                "（竖屏视频两侧用封面代替黑边，点击切换）"
+            btnAmbientBg.setOnClickListener {
+                val v = !Prefs.getAmbientBg()
+                Prefs.setAmbientBg(this, v)
+                btnAmbientBg.text = "幕光背景：" + (if (v) "开" else "关") +
+                    "（竖屏视频两侧用封面代替黑边，点击切换）"
+                CustomToast.show(this, "幕光背景已" + (if (v) "开" else "关") + "（下次进入播放生效）")
+            }
+
+            // ★ 2.45.3 绿边修复：Surface 缓冲宽 64 对齐，消除边缘绿条（默认关）
+            btnGreenEdge.text = "绿边修复：" + (if (Prefs.getGreenEdgeFix()) "开" else "关") +
+                "（消除画面边缘绿条，点击切换）"
+            btnGreenEdge.setOnClickListener {
+                val v = !Prefs.getGreenEdgeFix()
+                Prefs.setGreenEdgeFix(this, v)
+                btnGreenEdge.text = "绿边修复：" + (if (v) "开" else "关") +
+                    "（消除画面边缘绿条，点击切换）"
+                CustomToast.show(this, "绿边修复已" + (if (v) "开" else "关") + "（下次进入播放生效）")
             }
 
             // ★ 弹幕显示：行数（默认 3 行）与位置（默认顶部）

@@ -60,6 +60,10 @@ class ApiProbeActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
 
+    /** ★ 2.46.1：自检结果文件（屏幕之外同步落盘，方便文件管理器里取走 / 发我） */
+    private var logFile: java.io.File? = null
+    private var logFilePath: String = ""
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
@@ -101,33 +105,102 @@ class ApiProbeActivity : Activity() {
         setLoading(true, "正在自检…")
 
         Thread {
+            prepareLogFile()
             val cookie = Prefs.getCookie(this)
             add("Dtv · 接口自检")
+            // ★ 文件路径放开头：不用滚到最后就能知道结果文件在哪
+            add("★ 结果文件: $logFilePath")
             add("Cookie 长度: ${cookie.length} 字符")
             add("时间: " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",
                 java.util.Locale.getDefault()).format(java.util.Date()))
-            add("")
             add("说明：每项给出 HTTP 码 / status_code / 拿到条数")
             add("———————————————————————————")
 
-            stepBaseline(cookie)
-            stepTabFeedNoTag(cookie)
-            stepSearchA(cookie)
-            stepSearchB(cookie)
-            stepSearchC(cookie)
+            try { stepBaseline(cookie) } catch (t: Throwable) { add("    ✗ [0] 异常 ${t.javaClass.simpleName}: ${t.message}") }
+            try { stepTabFeedNoTag(cookie) } catch (t: Throwable) { add("    ✗ [1] 异常 ${t.javaClass.simpleName}: ${t.message}") }
+            try { stepSearchA(cookie) } catch (t: Throwable) { add("    ✗ [2] 异常 ${t.javaClass.simpleName}: ${t.message}") }
+            try { stepSearchB(cookie) } catch (t: Throwable) { add("    ✗ [3] 异常 ${t.javaClass.simpleName}: ${t.message}") }
+            try { stepSearchC(cookie) } catch (t: Throwable) { add("    ✗ [4] 异常 ${t.javaClass.simpleName}: ${t.message}") }
+            // ★ 2.45.3 精选接口验证：用 a_bogus + 完整浏览器指纹参数，真机判定通不通
+            //   ★ 2.46.1：每项独立 try-catch，任何一项崩掉都不再拖垮整页
+            try { stepChannelSetting(cookie) } catch (t: Throwable) { add("    ✗ [5] 异常 ${t.javaClass.simpleName}: ${t.message}") }
+            try { stepModuleFeed(cookie) } catch (t: Throwable) { add("    ✗ [6] 异常 ${t.javaClass.simpleName}: ${t.message}") }
+            // ★ 2.46.3：精选内容新主通道 —— tab/feed 端点已验证放行，带真实 tag_id 试分类内容
+            try { stepTabFeedTagged(cookie) } catch (t: Throwable) { add("    ✗ [7] 异常 ${t.javaClass.simpleName}: ${t.message}") }
 
             add("")
             add("———————————————————————————")
-            add("自检结束。把屏幕内容念给我 / 截图即可。")
+            add("自检结束。结果同时保存到文件：")
+            add("  $logFilePath")
             add("判定口径：")
             add("  · 「推荐流」若 0 条 → Cookie 或网络本身有问题，先解决这个")
             add("  · 哪个候选给出 status_code=0 且有数据 → 那就是可用的接口")
+            flushLogFile()
             running = false
             handler.post {
                 setLoading(false, "")
-                tvStatus.text = "自检完成，共 ${lines.size} 行　↑↓ 滚动"
+                val short = if (logFile != null) "文件已存: ${logFile?.name}" else "文件写入失败"
+                tvStatus.text = "完成 ${lines.size} 行 · $short　↑↓ 滚动"
             }
         }.start()
+    }
+
+    // ================================================================
+    // ★ 2.46.1 结果落盘：屏幕显示的同时，把每行同步写进外部文件。
+    //   用户电视上看不全 / 滚不动时，可直接在文件管理器里取走或发我。
+    // ================================================================
+    /** 打开文件（覆盖上次结果）。多目录逐级尝试，失败原因会写进日志行便于诊断 */
+    private fun prepareLogFile() {
+        val name = "Dtv-接口自检.txt"
+        val candidates = ArrayList<java.io.File>()
+        try {
+            val dl = android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_DOWNLOADS)
+            if (dl != null) candidates.add(java.io.File(dl, name))
+        } catch (_: Throwable) {}
+        // ★ 老 ROM 兜底：部分盒子的 getExternalStoragePublicDirectory 返回的挂载点
+        //   与文件管理器显示的「内部存储」不是同一个，直接试 /sdcard 与存储根目录
+        candidates.add(java.io.File("/sdcard/Download", name))
+        try {
+            val root = android.os.Environment.getExternalStorageDirectory()
+            if (root != null) candidates.add(java.io.File(root, name))
+        } catch (_: Throwable) {}
+        try { getExternalFilesDir(null)?.let { candidates.add(java.io.File(it, name)) } } catch (_: Throwable) {}
+        candidates.add(java.io.File(filesDir, name))
+
+        // 按绝对路径去重（/sdcard 与 public 目录可能是同一位置）
+        val seen = HashSet<String>()
+        var lastErr = ""
+        for (f in candidates) {
+            if (!seen.add(f.absolutePath)) continue
+            try {
+                f.parentFile?.mkdirs()
+                java.io.FileWriter(f, false).use { it.write("") }   // 清空上次
+                logFile = f
+                logFilePath = f.absolutePath
+                return
+            } catch (e: Throwable) {
+                lastErr = "${f.absolutePath} → ${e.javaClass.simpleName}: ${e.message}"
+                Log.w(TAG, "结果文件不可写: $lastErr")
+            }
+        }
+        logFile = null
+        logFilePath = "写入失败（$lastErr）"
+    }
+
+    /** 追加一行到结果文件（与屏幕 add() 同步调用，不另起线程，保证顺序一致） */
+    private fun appendLogFile(s: String) {
+        val f = logFile ?: return
+        try {
+            java.io.FileWriter(f, true).use { w ->
+                w.write(s)
+                w.write("\n")
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun flushLogFile() {
+        // FileWriter 每次 use 已 close 落盘，这里留空仅为语义完整
     }
 
     /** 0. 基线：既有推荐流。它通，才说明 Cookie/网络正常 */
@@ -189,6 +262,89 @@ class ApiProbeActivity : Activity() {
         val kw = URLEncoder.encode("猫", "UTF-8")
         val params = commonParams() + "&keyword=$kw&offset=0&count=10"
         probe("搜索C", "https://www.douyin.com/aweme/v1/web/discover/search/", params, cookie)
+    }
+
+    // ================================================================
+    // ★ 2.45.3 精选接口探测（a_bogus 全套签名，来自 myDV 逆向笔记）
+    // ================================================================
+    /** 5. 精选分类列表：channel/setting —— 返回 ch_name / tag_id */
+    private fun stepChannelSetting(cookie: String) {
+        add("")
+        add("【5】精选分类 · /aweme/v1/web/home/channel/setting/")
+        val (query, ua) = DouyinApi.channelSigned("channel=channel_pc_web", cookie)
+        probeSigned("channel/setting", "https://www.douyin.com/aweme/v1/web/home/channel/setting/",
+            query, ua, cookie, "https://www.douyin.com/jingxuan", arrayOf("data", "status_code"))
+    }
+
+    /** 6. 精选分类内容：module/feed，module_id=3003101，tag_id=游戏(300205) */
+    private fun stepModuleFeed(cookie: String) {
+        add("")
+        add("【6】精选内容 · /aweme/v2/web/module/feed/ (module_id=3003101, tag=游戏)")
+        val raw = "{\"is_xigua_user\":0,\"danmaku_switch_status\":0,\"is_client\":false}"
+        val extra = "module_id=3003101&tag_id=300205&count=10&refresh_index=1&pull_type=2" +
+            "&presented_ids=&pre_item_ids=&filterGids=&refer_id=&refer_type=10" +
+            "&awemePcRecRawData=" + URLEncoder.encode(raw, "UTF-8") +
+            "&seo_flag=0&install_time=" + (System.currentTimeMillis() / 1000 - 86400) +
+            "&use_lite_type=0&pre_room_ids=&xigua_user=0&active_id=&is_active_tab=false"
+        val (query, ua) = DouyinApi.channelSigned(extra, cookie)
+        probeSigned("module/feed", "https://www.douyin.com/aweme/v2/web/module/feed/",
+            query, ua, cookie, DouyinApi.channelReferer(), arrayOf("aweme_list", "status_code"))
+    }
+
+    /** 7. 精选内容新主通道：tab/feed 带 tag_id —— 端点已验证放行，验证 tag_id 是否被接受 */
+    private fun stepTabFeedTagged(cookie: String) {
+        add("")
+        add("【7】分类内容(新主通道) · /aweme/v1/web/tab/feed?tag_id=300205(游戏)")
+        val (query, ua) = DouyinApi.channelSigned("tag_id=300205&count=10&refresh_index=1", cookie)
+        probeSigned("tab/feed+tag", "https://www.douyin.com/aweme/v1/web/tab/feed",
+            query, ua, cookie, "https://www.douyin.com/jingxuan", arrayOf("aweme_list", "status_code"))
+    }
+
+    /**
+     * 用 channelSigned 生成的完整 query（已含 a_bogus）发请求并判定结果。
+     * 不复用 probe()：它内部用 XBogus 重签，签名体系不同。
+     */
+    private fun probeSigned(
+        tag: String, base: String, query: String, ua: String, cookie: String,
+        referer: String, keys: Array<String>
+    ) {
+        add("    URL: ${(base + "?" + query).take(150)}…")
+        try {
+            val req = Request.Builder()
+                .url("$base?$query")
+                .header("User-Agent", ua)
+                .header("Referer", referer)
+                .header("Accept", "application/json, text/plain, */*")
+                .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+                .build()
+            val resp = DouyinApi.httpClient().newCall(req).execute()
+            resp.use { r ->
+                val code = r.code()
+                val body = try { r.body()?.string() ?: "" } catch (e: Exception) { "" }
+                add("    HTTP $code · body ${body.length} 字符")
+                if (body.isBlank()) {
+                    add("    ✗ 空响应体（请求已到服务端但被拒）")
+                    return
+                }
+                val statusCode = try { JSONObject(body).optInt("status_code", -999) } catch (e: Exception) { -999 }
+                add("    status_code=$statusCode")
+                val sb = StringBuilder()
+                for (k in keys) {
+                    val v = try { JSONObject(body).opt(k) } catch (e: Exception) { null }
+                    when (v) {
+                        is JSONArray -> sb.append("$k=${v.length()}条 ")
+                        is JSONObject -> sb.append("$k=${v.length()}项 ")
+                        else -> if (v != null) sb.append("$k=$v ")
+                    }
+                }
+                add("    ${sb.toString().ifBlank { "无目标字段" }}")
+                // 失败时把原始片段打出来，便于判断是不是 Janus / verify 拦截
+                if (statusCode != 0) add("    前 120 字符: " + body.take(120).replace("\n", " "))
+                else add("    → 这条通！tag=$tag")
+            }
+        } catch (e: Exception) {
+            add("    ✗ 异常 ${e.javaClass.simpleName}: ${e.message}")
+        }
     }
 
     /** 各接口共用的头部参数（与推荐流保持同一风格） */
@@ -279,6 +435,7 @@ class ApiProbeActivity : Activity() {
     // UI 辅助
     // ================================================================
     private fun add(s: String) {
+        appendLogFile(s)
         handler.post {
             lines.add(s)
             adapter.notifyItemInserted(lines.size - 1)
