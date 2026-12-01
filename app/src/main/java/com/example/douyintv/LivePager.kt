@@ -61,22 +61,10 @@ object LivePager {
     /** 本次加载到的全部房间（按取到顺序；首页从播放页回来时靠它补齐网格） */
     val collected = ArrayList<DouyinApi.VideoItem>()
 
-    /** 确定播不了的房间（播放页判死）：不进列表、不进换台序列。内存级，重启重判 */
-    private val badIds = LinkedHashSet<String>()
-
     /** 首屏并发拉关注 + 推荐两个列表接口（都比旧的逐房间探测快得多） */
     private val fetchExec = Executors.newFixedThreadPool(2) { r ->
         Thread(r, "live-fetch").apply { isDaemon = true }
     }
-
-    @Synchronized
-    fun markBad(awemeId: String) {
-        val id = roomIdOf(awemeId)
-        if (badIds.add(id)) Log.d(TAG, "标记播不了的房间 $id（累计 ${badIds.size}）")
-    }
-
-    @Synchronized
-    fun isBad(awemeId: String): Boolean = badIds.contains(roomIdOf(awemeId))
 
     fun isFollow(awemeId: String): Boolean = awemeId.startsWith(ID_PREFIX + FOLLOW_MARK)
 
@@ -149,7 +137,6 @@ object LivePager {
         }
         val out = ArrayList<DouyinApi.VideoItem>()
         for (r in rooms) {
-            if (isBad(r.roomId)) continue
             if (!takeSeen(r.roomId)) continue
             out.add(toItem(r, true))
         }
@@ -171,7 +158,6 @@ object LivePager {
         hasMore = res.hasMore && pages < MAX_PAGES
         val out = ArrayList<DouyinApi.VideoItem>()
         for (room in res.rooms) {
-            if (isBad(room.roomId)) continue
             if (!takeSeen(room.roomId)) continue
             out.add(toItem(room, false))
         }

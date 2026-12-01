@@ -910,22 +910,9 @@ class MainActivity : Activity() {
     /** 把直播分页器里（含播放页续拉）的房间合并进网格，按 id 去重 */
     private fun syncLiveRoomsFromPager() {
         if (activeCategory != LIVE_TAB || !uiReady) return
-        // ★ 播放页里判死（3 秒连不上 / 反复断流）的房间，回到网格就撤掉，
-        //   别让用户再点一次同样的黑屏
-        val dead = items.filter { LivePager.isBad(it.awemeId) }
-        if (dead.isNotEmpty()) {
-            items.removeAll(dead)
-            // ★ adapter.items 与 items 是同一个实例。replaceAll 内部会先 items.clear()，
-            //   若直接把 items 当 newItems 传进去，等于清空后才遍历，整个网格会变空。
-            //   必须传一个快照副本，让 clear 只作用于适配器内部那份、再从副本读回。
-            adapter.replaceAll(ArrayList(items))
-            tvCount.text = "共 ${adapter.size()} 个直播间"
-            Log.d(TAG, "直播网格撤掉 ${dead.size} 个播不了的房间，剩 ${adapter.size()}")
-        }
         if (LivePager.collected.isEmpty()) return
         val extra = ArrayList<DouyinApi.VideoItem>()
         for (r in LivePager.collected) {
-            if (LivePager.isBad(r.awemeId)) continue
             if (items.any { it.awemeId == r.awemeId }) continue
             if (extra.any { it.awemeId == r.awemeId }) continue
             extra.add(r)
@@ -973,8 +960,7 @@ class MainActivity : Activity() {
                     exhausted = b.exhausted
                     break
                 }
-                // 播放页里判死过的房间（3 秒连不上）不再铺回网格
-                for (r in b.items) if (!LivePager.isBad(r.awemeId)) acc.add(r)
+                for (r in b.items) acc.add(r)
                 rounds++
                 if (!reset) break                     // 续拉：一批就够
                 if (acc.size >= 12) break             // 首屏够铺满 2 行即可（探测严格，宁可先给少的能播房间）

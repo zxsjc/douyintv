@@ -83,7 +83,7 @@ object LiveProbe {
                 // 留一点余量给房间预算内的最后一条线路收尾
                 futures[i].get(ROOM_BUDGET_MS + 1200L, TimeUnit.MILLISECONDS)
             } catch (t: Throwable) {
-                // 整个任务没跑完 → 当「没探清」保留，交给播放页 3 秒预算兜底
+                // 整个任务没跑完 → 当「没探清」保留，交给播放页 5 秒预算兜底
                 Log.d(TAG, "? 探测没跑完：" + items[i].author + "，保留兜底")
                 items[i].copy(liveGrade = GRADE_SOFT)
             }

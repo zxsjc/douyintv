@@ -2,30 +2,16 @@ package com.example.douyintv
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Bitmap
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
-import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
-import com.google.android.exoplayer2.DefaultLoadControl
-import com.google.android.exoplayer2.MediaItem
-import com.google.android.exoplayer2.PlaybackException
-import com.google.android.exoplayer2.Player
-import com.google.android.exoplayer2.SimpleExoPlayer
-import com.google.android.exoplayer2.ext.okhttp.OkHttpDataSource
-import com.google.android.exoplayer2.source.MediaSource
-import com.google.android.exoplayer2.source.ProgressiveMediaSource
-import com.google.android.exoplayer2.source.hls.HlsMediaSource
-import com.google.android.exoplayer2.video.VideoSize
 import java.util.concurrent.TimeUnit
 
 /**
@@ -67,26 +53,16 @@ class LivePlayActivity : Activity() {
         private const val LIVE_ID_PREFIX = LivePager.ID_PREFIX
         /**
          * ★ 一个直播间的连接总预算（从"开始连这个房间"算起）：
-         * 3 秒还没出第一帧就一律放弃、自动跳下一个。
-         * 依据实测：能播的房间首帧 500~2500ms；超过 3 秒还黑着的，基本是坏房间或
+         * 5 秒还没出第一帧就一律放弃、自动跳下一个。
+         * 依据实测：能播的房间首帧 500~2500ms；超过 5 秒还黑着的，基本是坏房间或
          * 编码解不动，再等只会让用户盯着黑屏。
          */
-        private const val CONNECT_BUDGET_MS = 3000L
-        /** ★ 按线路类型的首帧预算：FLV/H.264 秒播给短预算，HLS 的 playlist+分片要更久 */
-        private const val FLV_FIRST_FRAME_MS = 2500L
-        private const val HLS_FIRST_FRAME_MS = 5000L
+        /** ★ 首帧预算：5 秒内没真正出画面 → 自动跳下一个直播间（不回写列表） */
+        private const val CONNECT_BUDGET_MS = 5000L
         /** 预算检查间隔（200ms，最多超 0.2 秒，肉眼无感） */
         private const val CONNECT_TICK_MS = 200L
         /** 起播后数据头已到、只差渲染时的额外宽限 */
         private const val COVER_GRACE_MS = 800L
-        /** ★ 黑屏巡检间隔（出过首帧之后才开始查） */
-        private const val BLACK_CHECK_MS = 1200L
-        /** 连续查到几次「整屏全黑」才判定这个房间播不了 */
-        private const val BLACK_SAMPLES_NEEDED = 3
-        /** 近黑像素占比超过这个值就算「全黑」（真黑场也会有噪点，留一点余量） */
-        private const val BLACK_RATIO = 0.995f
-        /** 单个像素三通道都低于这个值算黑 */
-        private const val BLACK_LEVEL = 12
         /** 换下一条线路的等待（比原来的 2 秒短，用户是在等画面） */
         private const val NEXT_URL_DELAY = 300L
         /** ★ 真卡判定：连续处于 BUFFERING 超过这个时间才认为断流（不看播放位置！） */
@@ -127,7 +103,76 @@ class LivePlayActivity : Activity() {
     private lateinit var liveHint: View
 
     private val handler = Handler(Looper.getMainLooper())
-    private var player: SimpleExoPlayer? = null
+
+    /** 直播引擎（固定默认 Exo 硬解，线路已做 HLS 优先）。看门狗全部面向此接口 */
+    private var engine: LiveEngine? = null
+    /** 引擎回调：把引擎事件桥接到本页原有的状态机（首帧/缓冲/尺寸/错误） */
+    private val engineListener = object : LiveEngine.Listener {
+        override fun onFirstFrame() {
+            if (finished) return
+            firstFrame = true
+            softRecover = 0
+            autoSkips = 0
+            hardFails = 0
+            frameFails = 0
+            handler.removeCallbacks(connectWatch)
+            handler.postDelayed({ if (!finished) hideCover() }, 80L)
+            tvStatus.visibility = View.GONE
+            Log.d(TAG, "直播首帧 ${SystemClock.uptimeMillis() - urlStartedAt}ms [${engine?.name}]")
+        }
+
+        override fun onReady() {
+            if (finished) return
+            Log.d(TAG, "直播 READY（首帧=$firstFrame）[${engine?.name}]")
+            if (!firstFrame) {
+                // READY 后延迟确认：语音房无视频轨，等 1 秒再判，避免误杀慢首帧
+                val gen = roomGen
+                handler.postDelayed({
+                    if (finished || firstFrame || roomDead || gen != roomGen) return@postDelayed
+                    val e = engine ?: return@postDelayed
+                    if (!e.isPlaying()) return@postDelayed
+                    if (!e.hasVideoTrack()) {
+                        audioOnly = true
+                        handler.removeCallbacks(connectWatch)
+                        setStatus("这个直播间只有声音，没有画面　按 ↑↓ 换下一个")
+                        hideCover()
+                        Log.d(TAG, "语音房：无视频轨，取消首帧看门狗")
+                    } else {
+                        hideCover()
+                        tvStatus.visibility = View.GONE
+                    }
+                }, 1000L)
+            }
+        }
+
+        override fun onBuffering(on: Boolean) {
+            if (finished) return
+            bufferingSince = if (on) {
+                if (bufferingSince == 0L) SystemClock.uptimeMillis() else bufferingSince
+            } else 0L
+        }
+
+        override fun onVideoSize(w: Int, h: Int) {
+            if (finished || w <= 0 || h <= 0) return
+            aspectFrame.aspectRatio = w.toFloat() / h.toFloat()
+            Log.d(TAG, "直播画面尺寸 ${w}x$h")
+        }
+
+        override fun onError(msg: String, behindLiveWindow: Boolean) {
+            if (finished) return
+            // 换台瞬间旧源停掉会补报一次错误，别当断流
+            if (SystemClock.uptimeMillis() < ignoreErrorsUntil) {
+                Log.d(TAG, "换台静默期内的错误已忽略")
+                return
+            }
+            // 落后直播窗口：原地重定位（仅 Exo），别换线路
+            if (behindLiveWindow && engine?.seekToLiveEdge() == true) {
+                Log.w(TAG, "落后于直播窗口，原地重定位")
+                return
+            }
+            onFail(msg)
+        }
+    }
 
     /** 可切换的直播间列表（空 = 单条模式，不能切换） */
     private var rooms: List<DouyinApi.VideoItem> = emptyList()
@@ -154,18 +199,12 @@ class LivePlayActivity : Activity() {
     private var connectStartedAt = 0L
     /** ★ 语音房（只有音轨、无视频轨）：已确认在播，首帧看门狗不该把它当超时跳过 */
     private var audioOnly = false
-    /** 连续查到几次整屏全黑 */
-    private var blackHits = 0
-    /** PixelCopy 在这台机器上不可用（老 ROM / 安全图层）时不要再试 */
-    private var pixelCopyDead = false
-    /** 采样次数（头几次打日志，便于排查） */
-    private var samples = 0
     /** 连续多少个直播间连不上（出过画面就清零）：连着两个 → 重建播放器 */
     private var hardFails = 0
     /** 已经出过画面之后又断了几次：断够 [MAX_FRAME_FAILS] 次说明这条源不稳，换房间 */
     private var frameFails = 0
     /**
-     * ★ 当前房间已经判死（3 秒预算用完 / 出画后断太多次）。
+     * ★ 当前房间已经判死（5 秒预算用完 / 出画后断太多次）。
      * 置上之后所有还在排队的重连、换线回调一律作废 —— 不然「跳过」之后
      * 上一次 onFail 排的那一发 startPlay 还会把死房间重新拉起来，越跳越乱。
      */
@@ -178,9 +217,6 @@ class LivePlayActivity : Activity() {
      * 否则就会出现「旧回调把新房间的 index 改回去」「旧提示盖掉新房间的连接中」。
      */
     private var roomGen = 0
-
-    /** 当前线路的首帧预算（startPlay 按 FLV/HLS 设定；看门狗据此判断超时） */
-    private var lineBudgetMs = CONNECT_BUDGET_MS
 
     /**
      * ★ 换线路回调具名化：onFail 里原本是匿名 postDelayed，判死时只能用
@@ -210,59 +246,24 @@ class LivePlayActivity : Activity() {
     }
 
     /**
-     * ★ 首帧看门狗（2.43）：按**当前线路类型**给预算 —— FLV/H.264 秒播，2.5 秒还没出
-     *   画面基本就是死链；HLS 要走 playlist + 分片，给 5 秒，避免把本来能播的 HLS 误杀。
-     *   预算随每次换线在 [startPlay] 里重设（[lineBudgetMs]），计时起点是该线路起播时刻
-     *   [urlStartedAt]（换线会更新），所以每条线路都有完整的一轮机会。
+     * ★ 统一首帧看门狗：起播后 [CONNECT_BUDGET_MS]（5 秒）内没真正出画面
+     *   → 自动跳到下一个直播间（不回写列表、不在多条线路间耗尽等待）。
+     *   计时起点是本房间起播时刻 [connectStartedAt]，换台会重置。
+     *   语音房（只有音轨）已确认在播，不该被当超时跳过 —— 交给用户按 ↑↓ 换台。
      */
     private val connectWatch = object : Runnable {
         override fun run() {
-            // 语音房已确认在播（只是没画面），不该被首帧预算当超时跳过
             if (finished || firstFrame || roomDead || audioOnly) return
-            val used = SystemClock.uptimeMillis() - urlStartedAt
-            if (used >= lineBudgetMs) {
+            val used = SystemClock.uptimeMillis() - connectStartedAt
+            if (used >= CONNECT_BUDGET_MS) {
                 Log.w(
                     TAG,
-                    "直播首帧超时 ${used}ms/${lineBudgetMs}ms（线路${urlIndex + 1}/${urls.size}，" +
-                        "房间${index + 1}/${rooms.size}）→ 换线/跳过"
+                    "直播 5 秒未出画面（房间${index + 1}/${rooms.size}）→ 跳下一个"
                 )
-                // 还有备用线路就换下一条，而不是直接判死整个房间
-                if (urlIndex < urls.size - 1) {
-                    pendingNextUrl = true
-                    handler.removeCallbacks(urlSwitchRunnable)
-                    urlSwitchRunnable.run()
-                } else {
-                    onConnectTimeout()
-                }
+                giveUpCurrent()
                 return
             }
             handler.postDelayed(this, CONNECT_TICK_MS)
-        }
-    }
-
-    /**
-     * ★ 黑屏巡检：首帧回调说"画出来了"，但有些 HEVC 流在这台盒子上解出来是纯黑
-     * （不报错、状态还是 READY），用户看到的就是一片黑、连提示都没有。
-     * 这里用 PixelCopy 把画面抓成 64x36 的小图，连续两次 >99.5% 像素接近纯黑
-     * 就判定"黑屏"，先换线路，换完还黑就跳下一个。
-     */
-    private val blackWatch = object : Runnable {
-        override fun run() {
-            if (finished || roomDead) return
-            if (!firstFrame) {
-                handler.postDelayed(this, BLACK_CHECK_MS)
-                return
-            }
-            val p = player ?: return
-            if (p.videoFormat == null) {
-                // 没有视频轨 = 语音房，不会出画面，别当黑屏处理
-                if (p.isPlaying) {
-                    setStatus("这个直播间只有声音，没有画面　按 ↑↓ 换下一个")
-                }
-                return
-            }
-            sampleSurface()
-            handler.postDelayed(this, BLACK_CHECK_MS)
         }
     }
 
@@ -281,8 +282,8 @@ class LivePlayActivity : Activity() {
         override fun run() {
             if (finished) return
             handler.postDelayed(this, TICK_MS)
-            val p = player ?: return
-            if (p.playbackState != Player.STATE_BUFFERING) {
+            val e = engine ?: return
+            if (!e.isBuffering()) {
                 bufferingSince = 0L
                 return
             }
@@ -407,8 +408,6 @@ class LivePlayActivity : Activity() {
         roomDead = false
         audioOnly = false
         frameFails = 0
-        blackHits = 0
-        handler.removeCallbacks(blackWatch)
         softRecover = 0
         bufferingSince = 0L
         urls.clear()
@@ -435,106 +434,21 @@ class LivePlayActivity : Activity() {
         Log.d(TAG, "直播换台 ${index + 1}/${rooms.size} ${room.author}（线路 ${urls.size} 条）")
     }
 
-    /** 建一次播放器，之后换台复用（老设备上反复 release 会累积内存碎片） */
-    private fun ensurePlayer(): SimpleExoPlayer {
-        player?.let { return it }
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                BUF_MIN_MS,
-                BUF_MAX_MS,
-                BUF_FOR_PLAYBACK_MS,
-                BUF_AFTER_REBUFFER_MS
-            )
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
-        val p = SimpleExoPlayer.Builder(this)
-            .setLoadControl(loadControl)
-            .build()
-        p.setVideoSurfaceView(surfaceView)
-        p.addListener(object : Player.Listener {
-            /** ★ 真正确认「画面出来了」的信号：首帧渲染完成（READY 只代表缓冲够了） */
-            override fun onRenderedFirstFrame() {
-                if (finished) return
-                firstFrame = true
-                softRecover = 0
-                autoSkips = 0
-                hardFails = 0
-                frameFails = 0
-                handler.removeCallbacks(connectWatch)
-                handler.postDelayed({ hideCover() }, 80L)
-                tvStatus.visibility = View.GONE
-                blackHits = 0
-                handler.removeCallbacks(blackWatch)
-                handler.postDelayed(blackWatch, 900L)
-                Log.d(TAG, "直播首帧 ${SystemClock.uptimeMillis() - urlStartedAt}ms")
-            }
+    /** 创建默认直播引擎：Exo 硬解（HLS 线路优先） */
+    private fun createEngine(): LiveEngine = ExoLiveEngine(
+        this, liveHttp,
+        BUF_MIN_MS, BUF_MAX_MS, BUF_FOR_PLAYBACK_MS, BUF_AFTER_REBUFFER_MS
+    )
 
-            override fun onPlaybackStateChanged(state: Int) {
-                if (finished) return
-                if (state == Player.STATE_BUFFERING) {
-                    if (bufferingSince == 0L) bufferingSince = SystemClock.uptimeMillis()
-                } else {
-                    bufferingSince = 0L
-                }
-                if (state == Player.STATE_READY) {
-                    Log.d(TAG, "直播 READY（首帧=$firstFrame）")
-                    if (!firstFrame) {
-                        // ★ 2.43：READY 后延迟二次确认 —— 语音房无视频轨，永远不触发首帧回调；
-                        //   但 READY 瞬间 videoFormat 也可能短暂为 null，所以等 1 秒再判，
-                        //   避免把正常视频房误判成语音房。
-                        val gen = roomGen
-                        handler.postDelayed({
-                            if (finished || firstFrame || roomDead || gen != roomGen) return@postDelayed
-                            val p = player
-                            if (p == null || !p.isPlaying) return@postDelayed
-                            if (p.videoFormat == null) {
-                                // 确认语音房：只有声音，保留状态文字、停掉首帧看门狗（别当超时跳过）
-                                audioOnly = true
-                                handler.removeCallbacks(connectWatch)
-                                setStatus("这个直播间只有声音，没有画面　按 ↑↓ 换下一个")
-                                hideCover()
-                                Log.d(TAG, "语音房：无视频轨，提示「只有声音」，取消首帧看门狗")
-                            } else {
-                                // 视频轨已就绪但首帧稍慢：撤罩、隐藏状态，让画面透出来
-                                hideCover()
-                                tvStatus.visibility = View.GONE
-                            }
-                        }, 1000L)
-                    }
-                }
-            }
-
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                val w = videoSize.width
-                val h = videoSize.height
-                if (w > 0 && h > 0) {
-                    aspectFrame.aspectRatio = w.toFloat() / h.toFloat()
-                    Log.d(TAG, "直播画面尺寸 ${w}x$h")
-                }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                if (finished) return
-                // 换台瞬间旧源停掉会补报一次错误，别把它当成断流去重连
-                if (SystemClock.uptimeMillis() < ignoreErrorsUntil) {
-                    Log.d(TAG, "换台静默期内的错误已忽略")
-                    return
-                }
-                // 直播窗口滑动导致"落后于直播窗口"：原地重新 prepare 即可，别换线路
-                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                    Log.w(TAG, "落后于直播窗口，原地重定位")
-                    try {
-                        player?.seekToDefaultPosition()
-                        player?.prepare()
-                        return
-                    } catch (_: Throwable) {
-                    }
-                }
-                onFail(error.errorCodeName + ": " + (error.message ?: ""))
-            }
-        })
-        player = p
-        return p
+    /** 取当前引擎（没有就建一个） */
+    private fun ensurePlayer(): LiveEngine {
+        engine?.let { return it }
+        val e = createEngine()
+        e.listener = engineListener
+        e.bindSurface(surfaceView)
+        engine = e
+        Log.d(TAG, "直播引擎：${e.name}")
+        return e
     }
 
     /** 起播/换线：只换数据源，不销毁播放器（SurfaceView 保留最后一帧，不出黑） */
@@ -548,48 +462,25 @@ class LivePlayActivity : Activity() {
             return
         }
         val isHls = url.contains(".m3u8", true)
-        // ★ 2.43：按线路类型设首帧预算（FLV 短、HLS 长），看门狗与黑罩都用它
-        lineBudgetMs = if (isHls) HLS_FIRST_FRAME_MS else FLV_FIRST_FRAME_MS
         if (!firstFrame) {
-            // 黑罩不会超过本线路首帧预算 + 一点宽限
-            showCover(lineBudgetMs + COVER_GRACE_MS)
+            // 黑罩不会超过 5 秒预算 + 一点宽限
+            showCover(CONNECT_BUDGET_MS + COVER_GRACE_MS)
             setStatus("正在连接直播…")
         } else {
             // 已经出过画面：不盖黑罩，旧画面继续挂着，只提示一行
             setStatus("正在重连…")
         }
         try {
-            val http = OkHttpDataSource.Factory(liveHttp)
-                .setDefaultRequestProperties(
-                    mapOf(
-                        "User-Agent" to UA,
-                        "Referer" to "https://live.douyin.com/"
-                    )
-                )
-            val item = MediaItem.fromUri(Uri.parse(url))
-            val source: MediaSource = if (isHls) {
-                HlsMediaSource.Factory(http)
-                    .setAllowChunklessPreparation(true)
-                    .createMediaSource(item)
-            } else {
-                ProgressiveMediaSource.Factory(http).createMediaSource(item)
-            }
-            val p = ensurePlayer()
-            try {
-                p.stop()
-                p.clearMediaItems()
-            } catch (_: Throwable) {}
-            p.setMediaSource(source)
-            p.prepare()
-            p.playWhenReady = true
+            val e = ensurePlayer()
+            e.prepare(url, isHls)
             bufferingSince = 0L
             urlStartedAt = SystemClock.uptimeMillis()
-            // 首帧预算按线路类型（lineBudgetMs），计时起点是本线路起播时刻 urlStartedAt
+            // 首帧看门狗计时起点是本房间起播时刻 connectStartedAt（换台会重置）
             if (!firstFrame) {
                 handler.removeCallbacks(connectWatch)
                 handler.postDelayed(connectWatch, CONNECT_TICK_MS)
             }
-            Log.d(TAG, "直播起播 线路${urlIndex + 1}/${urls.size} 预算${lineBudgetMs}ms ${urlShort()}")
+            Log.d(TAG, "直播起播 线路${urlIndex + 1}/${urls.size} 预算${CONNECT_BUDGET_MS}ms ${urlShort()}")
         } catch (t: Throwable) {
             onFail(t.message ?: t.javaClass.simpleName)
         }
@@ -599,25 +490,10 @@ class LivePlayActivity : Activity() {
     private fun softRecoverNow() {
         setStatus("重新缓冲…")
         try {
-            val p = player ?: return
-            p.stop()
+            val e = engine ?: return
             val url = urls.getOrNull(urlIndex) ?: return
-            val http = OkHttpDataSource.Factory(liveHttp)
-                .setDefaultRequestProperties(
-                    mapOf(
-                        "User-Agent" to UA,
-                        "Referer" to "https://live.douyin.com/"
-                    )
-                )
-            val item = MediaItem.fromUri(Uri.parse(url))
-            val source: MediaSource = if (url.contains(".m3u8", true)) {
-                HlsMediaSource.Factory(http).setAllowChunklessPreparation(true).createMediaSource(item)
-            } else {
-                ProgressiveMediaSource.Factory(http).createMediaSource(item)
-            }
-            p.setMediaSource(source)
-            p.prepare()
-            p.playWhenReady = true
+            val isHls = url.contains(".m3u8", true)
+            e.prepare(url, isHls)
             urlStartedAt = SystemClock.uptimeMillis()
             Log.d(TAG, "直播软恢复 ${softRecover}/$MAX_SOFT_RECOVER 线路${urlIndex + 1}/${urls.size}")
         } catch (t: Throwable) {
@@ -654,7 +530,7 @@ class LivePlayActivity : Activity() {
         handler.postDelayed(urlSwitchRunnable, NEXT_URL_DELAY)
     }
 
-    /** 3 秒还没出画面：这个房间判死，拉黑并跳下一个 */
+    /** 5 秒还没出画面：这个房间判死，跳下一个 */
     private fun onConnectTimeout() {
         if (finished) return
         handler.removeCallbacks(connectWatch)
@@ -670,15 +546,13 @@ class LivePlayActivity : Activity() {
         //   不能用 removeCallbacksAndMessages(null)：那会连在途的 loadMoreRooms 回调
         //   一起清掉，导致 loadingMore 永久卡在 true，之后再也无法续拉直播间。
         handler.removeCallbacks(urlSwitchRunnable)
-        handler.removeCallbacks(blackWatch)
         handler.postDelayed(bufferWatch, TICK_MS)
-        // ★ 把死源停掉：它常常 3 秒后才憋出第一帧，届时就变成"已经跳过的房间突然出画面"
+        // ★ 把死源停掉：它常常 5 秒后才憋出第一帧，届时就变成"已经跳过的房间突然出画面"
         try {
-            player?.stop()
-            player?.clearMediaItems()
+            engine?.stop()
         } catch (_: Throwable) {
         }
-        rooms.getOrNull(index)?.let { LivePager.markBad(it.awemeId) }
+        // ★ 2.51 不回写列表：连接失败的房间不拉黑、不从换台序列里剔除
         hardFails++
         Log.w(TAG, "直播放弃 ${index + 1}/${rooms.size}（连续自动跳过 $autoSkips，连续失败 $hardFails）")
         if (rooms.size > 1 && autoSkips < MAX_AUTO_SKIP) {
@@ -778,72 +652,6 @@ class LivePlayActivity : Activity() {
         if (it.length <= 70) it else it.substring(0, 70)
     }
 
-    /**
-     * 抓一帧小图（64x36）统计"近黑像素"占比。
-     * PixelCopy 失败（老 ROM / 安全图层）就永久放弃这项检测，绝不影响播放。
-     */
-    private fun sampleSurface() {
-        if (pixelCopyDead || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
-        if (!::surfaceView.isInitialized) return
-        val w = 64
-        val h = 36
-        val bmp = try {
-            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        } catch (_: Throwable) {
-            pixelCopyDead = true
-            return
-        }
-        try {
-            PixelCopy.request(surfaceView, bmp, { result ->
-                if (result != PixelCopy.SUCCESS) {
-                    pixelCopyDead = true
-                    Log.d(TAG, "黑屏巡检不可用（PixelCopy=$result），不再检查")
-                    return@request
-                }
-                var dark = 0
-                var total = 0
-                for (y in 0 until h) {
-                    for (x in 0 until w) {
-                        val c = bmp.getPixel(x, y)
-                        val r = (c shr 16) and 0xFF
-                        val g = (c shr 8) and 0xFF
-                        val b = c and 0xFF
-                        if (r <= BLACK_LEVEL && g <= BLACK_LEVEL && b <= BLACK_LEVEL) dark++
-                        total++
-                    }
-                }
-                bmp.recycle()
-                val ratio = if (total == 0) 0f else dark.toFloat() / total
-                if (samples < 3) {
-                    samples++
-                    Log.d(TAG, "黑屏巡检 采样$samples 黑色占比 " + (ratio * 100).toInt() + "%")
-                }
-                if (ratio >= BLACK_RATIO) {
-                    blackHits++
-                    Log.w(TAG, "直播画面全黑 ${(ratio * 100).toInt()}%（第 $blackHits 次）")
-                    if (blackHits >= BLACK_SAMPLES_NEEDED) onBlackScreen()
-                } else {
-                    blackHits = 0
-                }
-            }, handler)
-        } catch (t: Throwable) {
-            pixelCopyDead = true
-            Log.d(TAG, "黑屏巡检异常 ${t.message}")
-        }
-    }
-
-    /** 确认黑屏：先换线路，线路用完了就换房间 */
-    private fun onBlackScreen() {
-        if (finished || roomDead) return
-        blackHits = 0
-        if (urlIndex + 1 < urls.size) {
-            Log.w(TAG, "这个直播间画面全黑 → 换线路 ${urlIndex + 2}/${urls.size}")
-            onFail("画面全黑", nextUrl = true)
-        } else {
-            Log.w(TAG, "这个直播间所有线路都只有黑画面 → 跳过")
-            giveUpCurrent()
-        }
-    }
 
     /** 黑罩只在"这个房间还没出过画面"时用，且每次起线路都续期 */
     private fun showCover(limitMs: Long = COVER_MAX_MS) {
@@ -860,20 +668,16 @@ class LivePlayActivity : Activity() {
     }
 
     private fun releasePlayer() {
-        val p = player ?: return
-        player = null
-        try {
-            p.stop()
-            p.release()
-        } catch (_: Throwable) {
-        }
+        val e = engine ?: return
+        engine = null
+        try { e.release() } catch (_: Throwable) {}
     }
 
     private fun togglePause() {
-        val p = player ?: return
+        val e = engine ?: return
         try {
-            if (p.isPlaying) {
-                p.playWhenReady = false
+            if (e.isPlaying()) {
+                e.pause()
                 setStatus("已暂停　按 OK 继续")
                 // ★ 2.45.1 暂停时重新显示顶部信息与底部提示，常驻到恢复播放
                 if (::liveTopBar.isInitialized && ::liveHint.isInitialized) {
@@ -883,7 +687,7 @@ class LivePlayActivity : Activity() {
                 }
             } else {
                 tvStatus.visibility = View.GONE
-                p.playWhenReady = true
+                e.play()
                 // ★ 恢复播放立即隐藏提示
                 if (::liveTopBar.isInitialized && ::liveHint.isInitialized) hideOverlaysNow()
             }
@@ -920,12 +724,13 @@ class LivePlayActivity : Activity() {
         // ★ 2.45 锁屏后台播放：开关打开且非退出时不暂停（Exo 自管 Surface，
         //   锁屏后画面停、声音照常；进程优先级由前台 PlayService 保住）
         if (Prefs.getBgPlay(this) && !isFinishing) return
-        try { player?.playWhenReady = false } catch (_: Throwable) {}
+        // 锁屏后台播放关闭时：暂停播放
+        try { engine?.pause() } catch (_: Throwable) {}
     }
 
     override fun onResume() {
         super.onResume()
-        try { player?.playWhenReady = true } catch (_: Throwable) {}
+        try { engine?.play() } catch (_: Throwable) {}
     }
 
     override fun onDestroy() {

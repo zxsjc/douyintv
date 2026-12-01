@@ -501,7 +501,11 @@ class ExoEngine(
 // ============================================================
 // 引擎 2: IJKPlayer（软解兜底；官方编译无 OpenSSL → 只能播 http）
 // ============================================================
-class IjkEngine(private val headers: Map<String, String>) : VideoEngine {
+class IjkEngine(
+    private val headers: Map<String, String>,
+    /** ★ 2.49：直播专用——强制 FFmpeg 软解，绕开该设备 MediaCodec 解 HEVC 输出纯色帧的缺陷 */
+    private val forceSoft: Boolean = false
+) : VideoEngine {
 
     /** 代际号：prepare 是异步延时的，用它保证只有最新一次生效（中途切视频时不误建） */
     private var gen = 0
@@ -641,7 +645,9 @@ class IjkEngine(private val headers: Map<String, String>) : VideoEngine {
         //        已压到 8MB + 低档小帧，峰值可控。
         //   skip_loop_filter=8（只跳非参考帧）：软解省解码又不糊（48=全跳会马赛克）。
         val legacy = DeviceProfile.isLegacy
-        val hw = if (legacy) 0L else 1L
+        // ★ 2.49：直播强制软解 —— MediaCodec 硬解在该设备对部分 HEVC/H264 流会输出
+        //   纯色帧却报告成功（有声音、紫/蓝色块），软解走 FFmpeg 完全绕开 OMX/MediaCodec。
+        val hw = if (legacy || forceSoft) 0L else 1L
         mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", hw)
         mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-all-videos", hw)
         mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-avc", hw)

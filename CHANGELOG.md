@@ -4,6 +4,66 @@
 > 每版留档：源码备份在 _BACKUP_Dtv_v<版本>，APK 留档在 artifacts/apk/TVDouyinNative/。
 > 版本号规则：十进制小进位（1.99 → 2.00 → 2.01）；versionCode 单调递增（Android 升级判断）。
 
+## 2.51.3（versionCode 155，删除直播切换播放器功能）
+
+真机反馈：有声音无图像时，按菜单键在 Exo/IJK/系统播放器之间切换也无效，该功能没有实际价值，予以删除。
+- 删除直播页菜单键切换引擎入口、引擎序号状态与切换方法，直播固定使用默认 Exo 引擎（HLS 线路优先）；
+- 删除 `LiveEngines.kt` 中已无引用的 `IjkLiveEngine` / `SystemLiveEngine` 两个类；
+- 底部按键提示改为「↑↓ 切换直播间　OK 暂停/继续　返回退出」；
+- 有声音无图像的房间保留原逻辑：提示"只有声音没有画面"，按 ↑↓ 手动换下一个直播间。
+
+## 2.51.2（versionCode 155，直播超时调整）
+
+直播间连接首帧预算由 3 秒延长到 5 秒（`CONNECT_BUDGET_MS = 5000L`）：起播后 5 秒内没出画面才自动跳下一个直播间。关联注释与日志文案同步改为 5 秒。其余逻辑不变。
+
+## 2.51.1（versionCode 155，编译修复）
+
+修复 Windows 编译报错：`LiveEngines.kt:296 onError 返回类型与 VideoEngine.Listener 不匹配`。
+`SystemLiveEngine` 内的 `onError` 误用表达式体 `= listener?.onError(...)`（安全调用使推断类型为 `Unit?`），改为与其他引擎一致的标准块体。仅此一处改动，功能不变。
+
+## 2.51（versionCode 155）
+
+**大幅简化直播逻辑，把判断权交回用户**（按用户思路重构，回到 2.48 的干净基线思路）。
+
+删除（这些自动判断此前反复误判、越改越乱）：
+- 设置页「直播软解」开关及 Prefs 存储（软/硬解不再有全局开关）；
+- 直播间列表回写过滤：`LivePager.markBad/isBad/badIds` 与网格里的判死房间撤除逻辑 —— 连不上的房间不再被拉黑、不再从换台序列剔除；
+- 黑屏/纯色自动跳房间的全部检测：`blackWatch`/`sampleSurface`/`onBlackScreen` 及颜色量化、PixelCopy、`blackHits` 等 —— 纯色帧不再触发误判跳转。
+
+改为两条简单规则：
+1. **连接超时**：起播 3 秒内没真正出画面 → 自动跳下一个直播间（不回写列表、不逐线路耗尽等待）；
+2. **有声音没画面**：按【菜单键】在三种播放器间循环 **Exo硬解 → IJK软解 → 系统播放器**，当前线路原地重连，不写设置、重启回默认；三个都不行就按 ↑↓ 手动换直播间。
+
+直播引擎抽象 `LiveEngine` 补齐第三种 `SystemLiveEngine`（包装已验证的 `SystemEngine`）。
+
+## 2.50（versionCode 154）
+
+**纠正默认引擎 + 纯色帧自动换线 + 菜单键就地切换**（真机反馈：2.49 默认软解后，A 房间软解黑屏、关软解全正常；B 房间软/硬都纯色无画面）。
+
+真机实测推翻了 2.49「软解默认」的前提——软解(IJK/FFmpeg)对部分 HLS 流只出黑屏+声音，Exo 硬解反而正常。修复三处：
+
+1. **默认改回硬解**（`Prefs.getLiveSoftDecode` 默认 false）。软解保留为手动兜底。
+2. **纯色帧自动换线**：黑屏巡检新增颜色量化统计，只统计非黑像素的主色占比（排除 FIT 黑边），深灰/紫/蓝纯色竖条识别为异常帧 → 触发换线/跳过房间，不再因首帧回调误判"成功"而永久卡死。
+3. **播放中按【菜单键】就地切换软/硬解**：释放旧引擎→用当前线路原地重连，带 1.2 秒节流防连按；底部提示同步更新。不用再退出房间去设置页切。
+
+## 2.49（versionCode 153）
+
+**直播画面根治**（真机反馈：安卓 10 盒子上个别房间有声音、纯紫/纯蓝色块，换个房间就好）。
+
+重新定位：2.48 的"无 FLV 解封装器"诊断是错的——实测 exoplayer-core 2.18.1 通过传递依赖带入了 exoplayer-extractor，其中就有完整的 `FlvExtractor`（但源码里只认 H.264/codec 7，遇 HEVC 抛异常）。真正根因是：该设备 **MediaCodec 硬解某些直播流（多为 HEVC）时输出纯色帧却不报错**——首帧回调正常触发、音频正常，看门狗以为出画面成功，于是永久卡在纯色块；换个编码不同的房间就好了。这既不是老 ROM 的 PixelCopy 问题（安卓 10 一样），也不是容器问题。
+
+修复：直播页改用双引擎抽象 `LiveEngine`，默认走 **IJKPlayer + FFmpeg 软解**（`forceSoft` 强制绕开 OMX/MediaCodec，短视频页早已验证软解能出画面）。设置页新增「直播软解」开关，默认开、可切回 ExoPlayer 硬解。
+
+| 文件 | 改动 |
+|---|---|
+| `LiveEngines.kt`（新增） | `LiveEngine` 接口 + `ExoLiveEngine`（硬解，原路径）/ `IjkLiveEngine`（FFmpeg 软解）两实现；直播页看门狗/换线/暂停全部面向接口 |
+| `LivePlayActivity.kt` | 播放器从直连 `SimpleExoPlayer` 改为 `LiveEngine`；回调桥接到原有状态机；锁屏软解解绑 Surface |
+| `Engines.kt` | `IjkEngine` 加 `forceSoft` 参数（默认 false，不影响短视频页） |
+| `Prefs.kt` | `getLiveSoftDecode` / `setLiveSoftDecode`，默认 true |
+| `activity_settings.xml` + `SettingsActivity.kt` | 新增「直播软解」开关按钮 |
+
+> 注：2.48 关于"ExoPlayer 无 FLV 解封装器"的结论有误，已在 2.49 更正——FLV 解析器一直都在，卡的是编码（HEVC 硬解纯色），靠升级 ExoPlayer 全模块也无解（官方 FlvExtractor 至今只认 H.264）。软解是当前唯一能出画面的路径。
+
 ## 2.48（versionCode 152）
 
 **直播有画面修复**（真机反馈：正常播放时只有紫红渐变、无视频画面）。

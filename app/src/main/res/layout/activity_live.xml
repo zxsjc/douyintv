@@ -81,7 +81,7 @@
         android:layout_gravity="bottom|right"
         android:paddingRight="48dp"
         android:paddingBottom="28dp"
-        android:text="↑↓ 切换直播间　按「返回」退出直播"
+        android:text="↑↓ 切换直播间　OK 暂停/继续　返回退出"
         android:textColor="#B3FFFFFF"
         android:textSize="15sp" />
 </FrameLayout>
