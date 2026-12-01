@@ -2,8 +2,8 @@
     "versionCode": 155,
     "versionName": "2.51",
     "apkUrl": "https://github.com/zxsjc/douyintv/releases/download/2.51/Dtv-2.51-debug.apk",
-    "sha256": "e2d32263051a56075cbb8cf07d80acdbc7a6c1d27229a20e80ee961fbf8d61f3",
-    "size": 11609829,
-    "notes": "1. probesize 恢复 1MB、analyzeduration 恢复 1 秒；\n2. 删除 fflags = nobuffer。",
+    "sha256": "44f0e3641676b10831995fdb4e4439cc16c45317612a589e2bc87181f1f9f5ed",
+    "size": 11609867,
+    "notes": "1. 播放页顶部「发布于 2026-11-30」改为「发布于 2026-11-30 12:35」：发布时间从「年-月-日」细化为「年-月-日 时:分」。\n2. 关注列表与作者主页的作品数不一致（实测 623 vs 627）：两处都是实时拉取接口，差异来自两次拉取的时间差（作者随时发/删作品，列表页是进列表那一刻的快照）…",
     "force": false
 }

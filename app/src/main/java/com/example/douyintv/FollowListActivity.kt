@@ -191,19 +191,23 @@ class FollowListActivity : Activity() {
     }
 
     /**
-     * 给「作品数为 0 / 未知」的作者补真实作品数。
+     * ★ 作品数统一以 /user/profile/other/ 为准（与作者主页同源）。
      *
-     * 背景：/user/following/list/ 返回的作者对象里 aweme_count 恒为 0
-     * （实测「宽广度TRIN」服务端只给 nickname/sec_uid/follower_count），
-     * 关注列表于是显示成「查看作品」。真正的数字在 /user/profile/other/（实测 20）。
-     * 这里逐个补拉：串行 + 140ms 间隔，避免一次打 35 个请求被风控；失败的 5 秒后再试一次。
+     * 根因（用户实测「子清爱大a」列表 623 / 主页 627）：
+     *   following/list 返回的 aweme_count 是【滞后的快照值】，个别作者非零但过时；
+     *   作者主页读的是 profile/other 的 aweme_count，两者口径不同 → 数字对不上。
+     *   旧逻辑只对「作品数为 0」的作者补拉，像 623 这种非零旧值被跳过，永不校正。
+     * 修复：所有作者一律用 profile/other 校正，与主页同源，1 分钟内必然一致。
+     *   DouyinApi.fetchUserProfile 内部有进程级 profileCache：进过主页 / 已拉过的
+     *   作者直接命中缓存、零网络请求，所以不会因"全部校正"而显著增加请求量。
+     * 串行 + 140ms 间隔，避免一次打几十个请求被风控；失败的 5 秒后再试一次（每人最多 2 次）。
      */
     private fun fillMissingCounts() {
         if (fillRunning) return
         val jobs = ArrayList<Pair<Int, String>>()
         for (i in items.indices) {
             val a = items[i]
-            if (a.awemeCount > 0) continue
+            // ★ 不再跳过 awemeCount>0 的作者——following/list 的非零值也可能是过时快照。
             val n = countAttempts[a.secUid] ?: 0
             if (n >= 2) continue
             countAttempts[a.secUid] = n + 1
@@ -223,15 +227,18 @@ class FollowListActivity : Activity() {
             handler.post {
                 fillRunning = false
                 if (isFinishing) return@post
+                val okSecs = HashSet<String>()
                 for ((idx, cnt) in got) {
                     val old = items.getOrNull(idx) ?: continue
+                    okSecs.add(old.secUid)
                     if (old.awemeCount == cnt) continue
                     items[idx] = old.copy(awemeCount = cnt)
                     adapter.notifyItemChanged(idx)
                 }
-                // 还有漏的（网络抖动）→ 稍后再补一轮（每人不超过 2 次）
-                val missing = items.any { it.awemeCount <= 0 && (countAttempts[it.secUid] ?: 0) < 2 }
-                if (missing) handler.postDelayed({ fillMissingCounts() }, 5000)
+                // 本次没拿到 profile/other 值的作者（网络抖动）→ 5 秒后再试一轮（每人最多 2 次）。
+                // ★ 不能再按 awemeCount<=0 判断：623 这种"非零但过时"的值失败后也需要重试。
+                val failed = jobs.any { (_, sec) -> sec !in okSecs && (countAttempts[sec] ?: 0) < 2 }
+                if (failed) handler.postDelayed({ fillMissingCounts() }, 5000)
             }
         }.start()
     }

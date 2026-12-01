@@ -889,12 +889,12 @@ private fun cur(): DouyinApi.VideoItem? {
         return cachedDigged
     }
 
-    /** 作品发布日期：完整「年-月-日」格式 */
+    /** 作品发布时间：「年-月-日 时:分」格式 */
     private fun formatPublishDate(createTimeSec: Long): String {
         return try {
             val ms = if (createTimeSec < 100000000000L) createTimeSec * 1000L else createTimeSec
             val d = java.util.Date(ms)
-            "发布于 " + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(d)
+            "发布于 " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(d)
         } catch (_: Throwable) { "" }
     }
 
