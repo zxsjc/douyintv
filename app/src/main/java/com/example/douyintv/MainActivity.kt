@@ -943,14 +943,12 @@ class MainActivity : Activity() {
 
         Thread {
             val cookie = Prefs.getCookie(this)
-            // ★ 首屏一次多拉几批：第一批只有「关注的主播在播」（可能就 2~3 个），
-            //   接着要补推荐池，否则一进来就是三张卡，看着像没数据。
+            // ★ 直播列表唯一来源：关注的主播里正在直播的。firstBatch 一次拉全，
+            //   没有关注的主播在播就是空列表（显示占位提示），没有第二个池子可补。
             val acc = ArrayList<DouyinApi.VideoItem>()
             var fetchErr: String? = null
             var exhausted = false
             var rounds = 0
-            // ★ 2.43 首屏：firstBatch 把「关注主播 + 推荐池首批」合并成一批，只并发探测一次，
-            //   比旧版串行拉 4 批各探一次快得多，且关注主播必定排在最前。
             var first = true
             while (true) {
                 val b = if (reset && first) LivePager.firstBatch(cookie) else LivePager.next(cookie)

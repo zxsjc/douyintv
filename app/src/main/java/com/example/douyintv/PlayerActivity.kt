@@ -248,6 +248,8 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback, VideoEngine.Listener,
         }
     }
     private var controlsVisible = true
+    /** 最近一次 showControls 的时刻：给「播放态超时兜底隐藏」用（见 progressTick） */
+    private var lastShowControlsAt = 0L
     /** 当前弹层菜单对话框；显示中时所有按键交给它（修「暂停后按方向键切走视频」） */
     private var menuDialog: android.app.Dialog? = null
     /** 画质切换后的重解析结果：仅对 overrideForIndex 这一条生效，切视频自动失效 */
@@ -424,6 +426,20 @@ class PlayerActivity : Activity(), SurfaceHolder.Callback, VideoEngine.Listener,
                     seekBar.progress = ((pos.toFloat() / dur) * 1000f).toInt().coerceIn(0, 1000)
                     tvPos.text = fmt(pos)
                     tvDur.text = fmt(dur)
+                }
+                // ★ 播放态超时兜底：控制栏 + 顶部诊断行显示超过 4.5 秒仍在 → 强制隐藏 ★
+                //   正常路径由 hideTask（3 秒）负责；这条兜住两类漏网：
+                //   ① 看门狗自动换线路/换引擎重播时反复 showControls，
+                //      把 3 秒计时器不断重置 → 控制栏长时间挂着不消失；
+                //   ② 个别路径把 paused 短暂置 true（如偶发错误）后又回到播放态，
+                //      却没人重启计时器。暂停态 / 菜单打开 / 焦点在底栏按钮上时不隐藏。
+                if (!paused && controlsVisible &&
+                    SystemClock.elapsedRealtime() - lastShowControlsAt > 4500L &&
+                    menuDialog?.isShowing != true &&
+                    !(::btnViews.isInitialized && btnViews.contains(currentFocus))
+                ) {
+                    Log.d(TAG, "播放态控制栏超时兜底隐藏")
+                    hideControls()
                 }
                 // ★「缓冲中」自愈：IJK 偶发不发 MEDIA_INFO_BUFFERING_END
                 //   （实测：画面早已在正常播放，屏幕中间的「缓冲中...」却一直挂着）。
@@ -724,6 +740,7 @@ private fun cur(): DouyinApi.VideoItem? {
      */
     private fun showControls() {
         controlsVisible = true
+        lastShowControlsAt = SystemClock.elapsedRealtime()
         topBar.visibility = View.VISIBLE
         bottomBar.visibility = View.VISIBLE
         topBar.alpha = 1f
@@ -1045,7 +1062,14 @@ private fun cur(): DouyinApi.VideoItem? {
         //   （试过用一层纯黑 View 盖住切条瞬间，但在这台 ROM 上 SurfaceView 合成的
         //     视频层压在这层之上，遮罩根本盖不住画面 —— 截图实测切换全程仍是旧画面。）
         if (hasRenderedVideo) {
-            try { resetSurfaceScale() } catch (_: Throwable) {}
+            // ★ IJK / 系统播放器：保留上一条的图层缩放，不能此刻归 1 ★
+            //   这两个引擎的显示路径是「容器铺满 + 图层缩放」：切条瞬间把 scaleX/scaleY
+            //   归 1，上一条视频的最后一帧立刻被拉满全屏（用户看到的「放大」），
+            //   要等新视频 onVideoSize 到达才缩回正常比例 —— 即旧版吐槽的
+            //   「先放大、再缩小、才换掉」，Exo 靠容器约束比例没有这条路径所以正常。
+            //   保留缩放等新尺寸到达时 applyVideoGeometry 自会按新比例重设。
+            val keepScale = try { currentEngine().stretchesToFillSurface() } catch (_: Throwable) { false }
+            if (!keepScale) try { resetSurfaceScale() } catch (_: Throwable) {}
         } else {
             // 首次起播：Surface 里还没有任何画面，先把容器比例摆好，避免首帧被拉满
             try { resetVideoGeometry() } catch (_: Throwable) {}

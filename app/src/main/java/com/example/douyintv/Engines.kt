@@ -665,6 +665,9 @@ class IjkEngine(
         // 加快起播：FFmpeg 默认要探测约 5MB / 5 秒的数据才确定流信息，
         //   老设备上这一步就是“一个视频要缓冲很久”的主因。
         //   调到 1MB / 1 秒：足够识别音视频轨，起播明显变快。
+        //   ★ 2.51.7 回退说明：曾试过再压到 512KB/0.5秒 + fflags nobuffer，
+        //     结果部分视频起播绿色花屏（解码起点缺参考帧），全部恢复原值。
+        //     IJK 起播慢是架构代价，换取稳定，不再动。
         mp.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "probesize", 1024L * 1024L)
         mp.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", 1000000L)
         // ★ 80.3: 24MB → 8MB —— 抖音短视频通常 <10MB，24MB 包缓冲是 native heap
