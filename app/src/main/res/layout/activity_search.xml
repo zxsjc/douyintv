@@ -104,10 +104,36 @@
             android:orientation="vertical"
             android:visibility="gone">
 
+            <!-- 本地拼音候选：输入拼音时把中文选字上屏到搜索框（横向，遥控器左右选） -->
+            <TextView
+                android:id="@+id/tvCandTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="拼音选字（OK 上屏）"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_caption"
+                android:visibility="gone" />
+
+            <HorizontalScrollView
+                android:id="@+id/candScroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_s"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/candRow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
             <TextView
                 android:id="@+id/tvSugTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_s"
                 android:text="猜你想搜"
                 android:textColor="@color/text_secondary"
                 android:textSize="@dimen/text_caption" />

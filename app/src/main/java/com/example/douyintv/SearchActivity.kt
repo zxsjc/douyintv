@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -67,6 +68,9 @@ class SearchActivity : Activity() {
     private lateinit var sugRecycler: RecyclerView
     private lateinit var sugBox: View
     private lateinit var tvSugTitle: TextView
+    private lateinit var tvCandTitle: TextView
+    private lateinit var candScroll: HorizontalScrollView
+    private lateinit var candRow: LinearLayout
 
     // 右栏
     private lateinit var tvTitle: TextView
@@ -78,7 +82,12 @@ class SearchActivity : Activity() {
     private lateinit var tvPlaceholder: TextView
     private lateinit var btnRetry: TextView
 
+    /** 已上屏文本（选字后的中文 / 直接敲的数字等） */
+    private val committed = StringBuilder()
+    /** 当前正在输入的拼音缓冲（纯字母，用于本地候选） */
     private val typed = StringBuilder()
+    /** 搜索框显示 & 实际搜索用的完整文本 */
+    private fun inputText(): String = committed.toString() + typed.toString()
     private val sugWords = ArrayList<String>()
     private val authors = ArrayList<DouyinApi.AuthorHit>()
     private val videos = ArrayList<DouyinApi.VideoItem>()
@@ -112,6 +121,9 @@ class SearchActivity : Activity() {
             sugRecycler = findViewById(R.id.sugRecycler) as RecyclerView
             sugBox = findViewById(R.id.sugBox)
             tvSugTitle = findViewById(R.id.tvSugTitle) as TextView
+            tvCandTitle = findViewById(R.id.tvCandTitle) as TextView
+            candScroll = findViewById(R.id.candScroll) as HorizontalScrollView
+            candRow = findViewById(R.id.candRow) as LinearLayout
             tvTitle = findViewById(R.id.tvTitle) as TextView
             tvCount = findViewById(R.id.tvCount) as TextView
             tvScope = findViewById(R.id.tvScope) as TextView
@@ -153,7 +165,8 @@ class SearchActivity : Activity() {
             applyScopeUi()
             val kw0 = intent?.getStringExtra("kw")
             if (!kw0.isNullOrBlank()) {
-                typed.setLength(0); typed.append(kw0); syncInput(); doSearch(kw0)
+                committed.setLength(0); committed.append(kw0)
+                typed.setLength(0); syncInput(); doSearch(kw0)
             } else {
                 resetAll()
             }
@@ -225,9 +238,14 @@ class SearchActivity : Activity() {
         }
     }
 
-    /** 焦点进中栏：热搜/历史/联想的第一条；中栏空则原地不动 */
+    /** 焦点进中栏：本地拼音候选优先，其次热搜/历史/联想；中栏空则原地不动 */
     private fun focusSug() {
         if (::sugBox.isInitialized && sugBox.visibility != View.VISIBLE) return
+        // 有本地拼音候选 → 交给候选条第一个
+        if (::candScroll.isInitialized && candScroll.visibility == View.VISIBLE && candRow.childCount > 0) {
+            candRow.post { candRow.getChildAt(0).requestFocus() }
+            return
+        }
         if (sugWords.isEmpty()) return
         sugRecycler.post {
             val vh = sugRecycler.findViewHolderForAdapterPosition(0)
@@ -253,28 +271,81 @@ class SearchActivity : Activity() {
     }
 
     private fun typeChar(s: String) {
-        if (typed.length >= 24) return
+        if (inputText().length >= 24) return
         typed.append(s); syncInput(); scheduleSuggest()
     }
 
     private fun backspace() {
-        if (typed.isEmpty()) return
-        typed.deleteCharAt(typed.length - 1); syncInput(); scheduleSuggest()
+        // 先退拼音缓冲；缓冲空了再退已上屏的中文
+        when {
+            typed.isNotEmpty() -> typed.deleteCharAt(typed.length - 1)
+            committed.isNotEmpty() -> committed.deleteCharAt(committed.length - 1)
+            else -> return
+        }
+        syncInput(); scheduleSuggest()
     }
 
     private fun clearInput() {
-        typed.setLength(0); syncInput(); scheduleSuggest()
+        committed.setLength(0); typed.setLength(0); syncInput(); scheduleSuggest()
     }
 
     private fun submitTyped() {
-        val q = typed.toString().trim()
+        val q = inputText().trim()
         if (q.isEmpty()) return
         doSearch(q)
     }
 
+    /**
+     * 选字上屏：候选中文进入 committed，清空拼音缓冲，搜索框显示中文。
+     * 与远端联想词「点一下直接搜」保持一致 —— 上屏后立刻按该中文搜索，
+     * 这样「yuhuan → 玉环」既能在搜索框出现汉字，右边作者/综合结果也随之出来。
+     */
+    private fun commitCandidate(word: String) {
+        if (word.isEmpty()) return
+        committed.append(word)
+        typed.setLength(0)
+        syncInput()
+        val q = inputText().trim()
+        if (q.isNotEmpty()) doSearch(q)
+    }
+
     /** 输入框只做展示（老盒子没输入法，聚焦它也没用），所以不抢焦点 */
     private fun syncInput() {
-        try { etKeyword.setText(typed.toString()) } catch (_: Exception) {}
+        try { etKeyword.setText(inputText()) } catch (_: Exception) {}
+    }
+
+    /** 渲染本地拼音候选条：typed 是纯拼音时给出中文选字，点一下即上屏 */
+    private fun renderCandidates() {
+        if (!::candRow.isInitialized) return
+        candRow.removeAllViews()
+        // 键盘打出来的是大写字母，必须先转小写再过滤，否则全被过滤成空串
+        val py = typed.toString().lowercase().filter { it in 'a'..'z' }
+        val words = if (py.length >= 1) PinyinCandidates.candidates(this, py) else emptyList()
+        if (words.isEmpty()) {
+            tvCandTitle.visibility = View.GONE
+            candScroll.visibility = View.GONE
+            return
+        }
+        val dp = resources.displayMetrics.density
+        val h = (40 * dp).toInt()
+        for (w in words) {
+            val tv = TextView(this)
+            tv.text = w
+            tv.isFocusable = true
+            tv.isFocusableInTouchMode = true
+            tv.background = resources.getDrawable(R.drawable.focus_chip)
+            tv.setTextColor(resources.getColorStateList(R.color.btn_text))
+            tv.textSize = 17f
+            tv.gravity = Gravity.CENTER
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, h)
+            lp.rightMargin = (6 * dp).toInt()
+            lp.leftMargin = (2 * dp).toInt()
+            tv.layoutParams = lp
+            tv.setOnClickListener { commitCandidate(w) }
+            candRow.addView(tv)
+        }
+        tvCandTitle.visibility = View.VISIBLE
+        candScroll.visibility = View.VISIBLE
     }
 
     // ================================================================
@@ -282,8 +353,12 @@ class SearchActivity : Activity() {
     // ================================================================
     private fun scheduleSuggest() {
         sugTask?.let { handler.removeCallbacks(it) }
-        val q = typed.toString().trim()
+        // 本地拼音候选：即时渲染，不依赖网络
+        renderCandidates()
+        val q = inputText().trim()
         if (q.isEmpty()) {
+            if (::tvCandTitle.isInitialized) tvCandTitle.visibility = View.GONE
+            if (::candScroll.isInitialized) candScroll.visibility = View.GONE
             showSearchHistory()
             return
         }
@@ -292,12 +367,13 @@ class SearchActivity : Activity() {
                 val list = try { DouyinApi.fetchSuggest(q) } catch (e: Exception) { null }
                 handler.post {
                     if (isFinishing) return@post
-                    if (typed.toString().trim() != q) return@post   // 输入已变，丢弃乱序结果
+                    if (inputText().trim() != q) return@post   // 输入已变，丢弃乱序结果
                     sugWords.clear()
                     if (list != null) sugWords.addAll(list)
                     sugAdapter.notifyDataSetChanged()
                     if (::tvSugTitle.isInitialized) tvSugTitle.text = "猜你想搜"
-                    sugBox.visibility = if (sugWords.isEmpty()) View.GONE else View.VISIBLE
+                    val hasLocal = ::candScroll.isInitialized && candScroll.visibility == View.VISIBLE
+                    sugBox.visibility = if (sugWords.isEmpty() && !hasLocal) View.GONE else View.VISIBLE
                 }
             }.start()
         }
@@ -322,7 +398,7 @@ class SearchActivity : Activity() {
             } catch (e: Exception) { emptyList() }
             handler.post {
                 if (isFinishing) return@post
-                if (typed.toString().trim().isNotEmpty()) return@post
+                if (inputText().trim().isNotEmpty()) return@post
                 val merged = (hot + hist).distinct()
                 if (merged.isEmpty()) {
                     if (::sugBox.isInitialized) sugBox.visibility = View.GONE
@@ -346,6 +422,8 @@ class SearchActivity : Activity() {
         keyword = kw
         try { Prefs.addSearchHistory(this, kw) } catch (_: Throwable) {}
         if (::sugBox.isInitialized) sugBox.visibility = View.GONE
+        if (::tvCandTitle.isInitialized) tvCandTitle.visibility = View.GONE
+        if (::candScroll.isInitialized) candScroll.visibility = View.GONE
         videoOffset = 0
         videoHasMore = false
         if (scope == SCOPE_ALL) doSearchVideos(kw) else doSearchAuthors(kw)
@@ -509,7 +587,9 @@ class SearchActivity : Activity() {
         hidePlaceholder()
         applyScopeUi()
         tvCount.text = ""
-        typed.setLength(0)
+        committed.setLength(0); typed.setLength(0)
+        if (::tvCandTitle.isInitialized) tvCandTitle.visibility = View.GONE
+        if (::candScroll.isInitialized) candScroll.visibility = View.GONE
         syncInput()
         showSearchHistory()
         keyboardBox.post {
@@ -521,14 +601,26 @@ class SearchActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent?.getStringExtra("kw")?.takeIf { it.isNotBlank() }?.let { kw ->
-            typed.setLength(0); typed.append(kw); syncInput(); doSearch(kw)
+            committed.setLength(0); committed.append(kw); typed.setLength(0); syncInput(); doSearch(kw)
         }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // 在中栏（热搜/历史/联想）上按 ← 回键盘
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
             val f = currentFocus
+            // ★ 拼音候选条：只有焦点在「第一个」候选字上按 ← 才回键盘；
+            //   否则不拦截，交给 HorizontalScrollView 让焦点在候选字之间左右移动，
+            //   否则候选再多也翻不动（旧版在这里无条件跳键盘，导致候选无法左右翻看）。
+            if (::candRow.isInitialized && f != null && isUnder(f, candRow)) {
+                val firstCand = candRow.getChildAt(0)
+                if (f !== firstCand && f !== candScroll) {
+                    return super.dispatchKeyEvent(event)   // 候选条内部左移
+                }
+                val first = (keyboardBox.getChildAt(0) as? LinearLayout)?.getChildAt(0)
+                if (first != null && first.requestFocus()) return true
+                return super.dispatchKeyEvent(event)
+            }
+            // 热搜 / 历史 / 联想列表上按 ← 回键盘
             if (f != null && isUnder(f, sugRecycler)) {
                 val first = (keyboardBox.getChildAt(0) as? LinearLayout)?.getChildAt(0)
                 if (first != null && first.requestFocus()) return true
