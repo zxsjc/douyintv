@@ -1,7 +1,38 @@
 # Dtv 更新日志
 
+## 2.56.4（v11：接口层整体回滚到原版，只保留输入法改造）
+
+- 你的对照截图是决定性证据：**未改输入法的原版**打 `SUSU` → `作者 · susu苏苏`、`共 10 位作者`，点进去 `@苏苏 · 共 10 个作品`。说明接口、Cookie、网络、签名口径全部没问题，原版的请求形态就是能用的。
+- 因此 v11 不再猜参数，直接把接口层**整文件回滚**：
+  - `DouyinApi.kt` —— 与原始工程逐字节一致（`diff` 无差异），`searchAuthors` 就是原版那条 `DISCOVER_HEAD + &type=1&keyword=…&offset=0&count=10`、`Referer: /search/<关键词>`、`Accept` 头、**不带任何签名**的请求，解析也回到 `user_list[i].user_info`。
+  - `ApiProbeActivity.kt` —— 同样逐字节回滚，不再有“多口径对照”那套可能误导的判断。
+- v7～v10 在接口层试过的所有改动（`X-Bogus` 签名、去掉 `type=1`、`search_channel` 用户通道、内容模糊兜底、多口径轮询）**全部撤销**。复盘来看，v7 起把“自检页条目数=2”当作者数据是误判，之后每一步都在错误前提上加固，反而把原本能用的请求改坏了。
+- 现在补丁相对原版**只剩输入法**：`SearchActivity.kt`（拼音缓冲 + 候选条 + 单字不立即搜）、`PinyinCandidates.kt`、`assets/pinyin_dict.txt`、`activity_search.xml`。搜索调用链 `doSearch` → `doSearchAuthors` / `doSearchVideos` 与原版完全一致，传入的仍是搜索框里的文本。
+- 顺带说明一个原本就存在的事实（截图也印证了）：抖音作者搜索本身就会匹配 `unique_id`/拼音，所以原版直接敲 `SUSU` 也能出「苏苏susu / 苏涵Susuhan」。本地拼音候选只是把汉字送进搜索框，属于便利性增强，不是搜索能力的前提。
+
+## 2.56.3（作者搜索 v9：恢复原版 type=1 + 搜索页 Referer）
+
+- v8 实测反馈：四套参数（用户通道 19.5 / 16.1 / type=1 / 综合对照）返回的 body 完全相同，都是 `type=0、user_list=[]、challenge_list=null、music_list=null、cursor=10、has_more=0`。说明不是参数组合不够，而是有一层更基础的判断把请求挡在了作者结果之外。
+- 回看**原版代码**（改造前）的注释与实现：它明确记录过「keyword=篮球 → status_code=0，10 位作者」，当时用的是 `DISCOVER_HEAD + &type=1&keyword=...&offset=0&count=10`，**Referer 是 `https://www.douyin.com/search/<关键词>`，且不带任何签名**。
+- v7 被自检页「条目数=2」误导，把 `type=1` 和 search Referer 一起删了；v8 补了 `search_channel`，但 Referer 仍是根域名 `https://www.douyin.com/`，所以照样空。
+- v9 修复：`searchAuthors` 第一请求**原样恢复**这条曾实测出 10 位作者的请求；失败后再依次尝试「当前网页版用户搜索（root/search Referer + `switch_tab` + `pc_search_top_1_params`）」「网页版用户搜索裸请求」「原版+签名」「综合对照」。Author 请求的 Referer 分别使用 `https://www.douyin.com/search/<关键词>` 和 `https://www.douyin.com/root/search/<关键词>?type=user`，并补回 `Accept: application/json, text/plain, */*`。
+- 自检页同步改成三条对照：`搜索C-原版`（type=1、无签名、search Referer）、`搜索C-网页用户`（当前网页版完整参数、root/search Referer、签名）。每条都分字段显示作者/话题/音乐数量。
+
+## 2.56.2（作者搜索真正根因：补齐网页版「用户」通道参数）
+
+- v8 修复（纠正 v7 判断）：复盘自检截图发现，自检页「搜索C」当时只显示「条目数=2」，而它的 `countItems()` 是**通用数组计数**，没有区分 `user_list` / `challenge_list` / `music_list`。结合空结果页 `type=0、user_list=[]`，那 2 条其实是话题/音乐，不是作者结果，所以「自检作者接口正常」是误判；重新推 Cookie 当然无效。
+- 真正根因：`discover/search` 只带 `keyword` 时走的是综合口径，服务端回 `type=0` 且 `user_list` 恒空。抖音网页版搜索「用户」Tab 的真实请求还带：`search_channel=aweme_user_web`、`search_source=normal_search`、`query_correct_type=1`、`is_filter_search=0`。缺这些参数，搜「苏苏」「篮球」都只会得到 0 位作者。
+- `searchAuthors` 改为按网页版原样补齐上述参数，并依次尝试 19.5 / 16.1 / `type=1` / 综合对照四套口径；**只接受 `user_list`（含 `data.user_list`、混在 `data[]` 里的用户对象）**，绝不再把 `challenge_list` / `music_list` 当作者。签名仍优先走 X-Bogus，仅在空响应或状态码异常时才试无签名。
+- 保留内容搜索模糊兜底：用户通道精确昵称仍 0 条时，用 `general/search` 从命中视频里去重提取作者，让拼音上屏的词和热搜词一样能模糊搜到作者。
+- 自检页同步修正：「搜索C」改打真正的用户通道，并逐项显示「作者 / 话题 / 音乐 / data」数量；旧版那种「有 2 条数据就显示这条通」的误导性提示已去掉。
+- 诊断行保留 300 字符响应体 + 各口径尝试结果（状态码 / 作者数 / 话题数 / 音乐数），一次截图即可判断是参数、风控还是解析问题。
+
 ## 2.56.1（搜索输入法修正：拼音候选上屏）
 
+- v7 修复（真正根因）：用户接口自检显示，同样的 discover/search 接口自检页「搜索C」返回 status_code=0 / 有数据，而搜索页返回 0 位——Cookie、网络、接口全部正常，排除 Cookie 失效（重新推送 Cookie 也无效）。逐行对比两处请求，差异有三：① 自检带 X-Bogus 签名、搜索页裸请求；② 自检不带 type=1、搜索页带 type=1；③ Referer 不同。修复：searchAuthors 完全照抄自检页这套已验证可用的请求形态（DISCOVER_HEAD + keyword + offset/count + X-Bogus 签名、Referer=https://www.douyin.com/、不带 type=1），裸请求仅作兜底；解析层兼容 user_list 嵌在 data 下、以及每项直接是作者对象（无 user_info 包装）两种情况；诊断 body 截取扩到 300 字符。
+- v6 修复：「拼音上屏的关键词不能模糊搜索作者，热搜词可以」。诊断行确认 status_code=0 / 有 myself_user_id / user_list 空——按项目实测记录，这是「该词在作者昵称库无匹配」的正常结果，非接口故障。根因：作者口径走 discover/search（按昵称精确/前缀匹配），而热搜走 general/search（按视频内容模糊匹配），两者是不同接口。修复：searchAuthors 精确 0 条时降级 searchAuthorsByContent——用 general/search 内容搜索从命中视频里按 sec_uid 去重提取作者（复用已验证的 searchOnce 签名/无签名两级策略，不回调 searchAuthors 以免递归），让拼音词与热搜词一样可模糊搜到作者。头像暂用作品封面。
+- v5 修复：「拼音上屏单字搜不到作者，但热搜词能搜到」。诊断行确认接口与 Cookie 正常（status_code=0、myself_user_id 有值），user_list 空是因为关键词只是单字「苏」——抖音作者搜索对单字基本不返回有名 Authors，而热搜词本身是完整词所以能命中。修复：① 词库补常见叠字昵称（`susu`→苏苏、`lili`→丽丽/莉莉 等 68 个），打 susu 直接出「苏苏」并一选即搜；② `commitCandidate` 改为单字上屏不立即搜、而是回到继续拼字态，可再打一次拼音拼成「苏苏」后点「搜索」，多字词仍保持一选即搜。效果：拼音这条路径现在也能产出完整词，与热搜词一样可模糊搜到作者。
+- v4（作者搜索诊断版）：「拼音上屏搜不到作者，且热搜词也搜不到」。用户确认 3 小时前热搜词可正常搜到作者、期间未换 Cookie。经逐行 diff：热搜词路径与作者搜索请求逻辑自原始版本起从未改动，输入法改造仅涉及候选条 UI 与输入模型。据此把 searchAuthors 恢复到与原始版本完全一致的裸请求（去掉上一版基于猜测加的 a_bogus 签名，避免引入新风险），仅在失败时把 status_code / 响应体片段写入 lastError 并显示在空结果页。目的是让一次截图即可判断当前失败是 Cookie 失效、风控还是接口结构变化——不预设结论。
 - v3 修复：「备选字不全、不能翻页」。① 词库重生成：按字频排序并把每键候选从 20 扩到 60，剔除 lu→六/角/谷 这类罕见音，鲁/苏/玉 等高频字排首位（lu→鲁、su→苏、yu→玉）；② dispatchKeyEvent 原先把候选条上的 ← 一律拦截跳回键盘，导致候选条内无法左右移动翻看，现改为仅焦点在第一个候选时才回键盘，其余交系统做候选间左右导航。
 - v2 修复：键盘打出的是大写字母，renderCandidates 过滤 `a..z` 前未转小写，导致候选条恒不显示（打 su/SU 都看不到「苏」）。已在过滤前加 `lowercase()`；词库把 su→苏、yu→玉 提到首位。
 - 修复「打 yuhuan search 框出不来『玉环』、右边候选/作者也没有」的问题。

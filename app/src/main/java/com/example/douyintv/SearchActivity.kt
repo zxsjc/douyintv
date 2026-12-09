@@ -305,6 +305,14 @@ class SearchActivity : Activity() {
         committed.append(word)
         typed.setLength(0)
         syncInput()
+        // 单字上屏：不立即搜索，让用户能继续选字拼成完整词。
+        // 例如打 su 选「苏」后可再打 su 选「苏」，拼成「苏苏」再点「搜索」；
+        // 抖音作者搜索对单字通常返回空，必须凑成完整昵称才有结果。
+        // 多字词（如 yuhuan→玉环）本就是完整词，保持「一选即搜」。
+        if (word.length == 1) {
+            scheduleSuggest()
+            return
+        }
         val q = inputText().trim()
         if (q.isNotEmpty()) doSearch(q)
     }
@@ -518,8 +526,10 @@ class SearchActivity : Activity() {
                     return@post
                 }
                 if (r.isEmpty()) {
+                    val diag = DouyinApi.lastError
                     showPlaceholder(
                         "「" + kw + "」没找到作者\n\n" +
+                            (if (diag.isNotBlank()) "诊断：" + diag + "\n\n" else "") +
                             "本口径按「作者」检索：请输入作者昵称（也可先打拼音，让联想词给出中文名）。\n" +
                             "找到人后点进去看 TA 的全部作品。",
                         false, false

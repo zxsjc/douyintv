@@ -1,0 +1,48 @@
+Dtv 补丁包 v11（接口层整体回滚，只留输入法）—— 覆盖到原工程即可
+
+【这次的做法：不猜了，全部退回原版】
+你发的对照截图已经证明：未改输入法的原版，打 SUSU 就能出「共 10 位作者」，
+点进去是「@苏苏 · 共 10 个作品」。接口、Cookie、网络、请求形态都没有问题。
+所以我这次不再调参数，而是把接口层整文件回滚：
+
+  · DouyinApi.kt         —— 与原始工程完全一致（逐字节 diff 无差异）
+  · ApiProbeActivity.kt  —— 同样完全一致
+
+也就是 v7～v10 在接口层加过的东西全部删掉：
+  X-Bogus 签名、去掉 type=1、search_channel 用户通道、
+  内容模糊兜底、多口径轮询 —— 一个不留。
+回到原版那条：
+  DISCOVER_HEAD + &type=1&keyword=…&offset=0&count=10
+  Referer: https://www.douyin.com/search/<关键词>
+  Accept: application/json, text/plain, */*
+  不带任何签名
+  解析：user_list[i].user_info
+
+【补丁里到底还剩什么】
+先两个「还原文件」，把之前改坏的接口层盖回原版（内容与原始工程逐字节一致）：
+  0. app/src/main/java/com/example/douyintv/DouyinApi.kt
+  0. app/src/main/java/com/example/douyintv/ApiProbeActivity.kt
+然后才是输入法，且不碰搜索参数：
+  1. app/src/main/java/com/example/douyintv/SearchActivity.kt
+       - 拼音缓冲 + 已上屏文字（committed/typed 两段式）
+       - 候选条渲染、左右翻看、单字上屏不立即搜
+       - 搜索调用链仍是 doSearch → doSearchAuthors / doSearchVideos（原版同名函数）
+  2. app/src/main/java/com/example/douyintv/PinyinCandidates.kt   （候选检索）
+  3. app/src/main/assets/pinyin_dict.txt                          （本地词库）
+  4. app/src/main/res/layout/activity_search.xml                  （候选条布局）
+  5. CHANGELOG.md
+
+覆盖后 Android Studio 里 Build → Clean Project，再重新编译安装。
+
+【验证】
+1. 不选字，直接打 SUSU 点「搜索」—— 与旧版行为一模一样，应当出作者列表。
+   这一步能过，说明接口层回滚成功。
+2. 再打 su → 候选条出「苏」→ 选两次拼成「苏苏」→ 点「搜索」，
+   搜索框里应是汉字「苏苏」，结果同样是那批作者。
+3. 打 yuhuan → 选「玉环」→ 搜索框出现「玉环」，右边作者/综合结果随之刷新。
+
+【一句实话】
+抖音作者搜索本身就匹配 unique_id（英文/拼音 id），所以原版敲 SUSU 也能命中
+「苏苏susu」「苏涵Susuhan」这类账号。本地拼音候选只是把汉字送进搜索框，
+是便利性增强，不是搜索能不能用的前提。之前几版把它当成搜索前置条件去改接口，
+方向就是错的；你那张截图把这个错纠正过来了。
