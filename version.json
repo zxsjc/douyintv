@@ -1,9 +1,9 @@
 {
-    "versionCode": 158,
-    "versionName": "2.58",
-    "apkUrl": "https://github.com/zxsjc/douyintv/releases/download/2.58/Dtv-2.58-debug.apk",
-    "sha256": "3d48545ef3fcb19d27516e8f708c8f9461c975c28c3151d9c8e4f5404890627d",
-    "size": 8473944,
-    "notes": "版本 2.58（versionCode 158）",
+    "versionCode": 159,
+    "versionName": "2.59",
+    "apkUrl": "https://github.com/zxsjc/douyintv/releases/download/2.59/Dtv-2.59-debug.apk",
+    "sha256": "cd9b671c75079547d423f6363b36c43e7debc2cc81cf62addf242acba565fae0",
+    "size": 8473948,
+    "notes": "版本 2.59（versionCode 159）",
     "force": false
 }
