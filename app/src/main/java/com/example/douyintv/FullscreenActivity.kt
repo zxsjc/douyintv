@@ -1,10 +1,12 @@
 package com.example.douyintv
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Build
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 
 /** 所有页面的统一全屏基类：隐藏状态栏与导航栏，内容延伸到屏幕边缘。 */
@@ -15,6 +17,17 @@ open class FullscreenActivity : Activity() {
         applyFullscreen()
         super.onCreate(savedInstanceState)
         applyFullscreen()
+    }
+
+    override fun onCreateView(name: String, context: Context, attrs: android.util.AttributeSet): View? {
+        val view = super.onCreateView(name, context, attrs)
+        // 内容容器（列表/滚动区）即便作为焦点兜底，也不应出现整块蓝色焦点高亮；
+        // 真正的可操作项使用各自的 focus_* 背景高亮，不受影响。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            view is ViewGroup && !view.isClickable) {
+            view.defaultFocusHighlightEnabled = false
+        }
+        return view
     }
 
     override fun onResume() {

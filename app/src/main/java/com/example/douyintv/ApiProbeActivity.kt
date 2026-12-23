@@ -81,13 +81,13 @@ class ApiProbeActivity : FullscreenActivity() {
             adapter = LineAdapter(lines)
             recycler.layoutManager = LinearLayoutManager(this)
             recycler.adapter = adapter
-            recycler.isFocusable = true
-            recycler.isFocusableInTouchMode = true
+            recycler.isFocusable = false
+            recycler.isFocusableInTouchMode = false
 
             btnRerun.setOnClickListener { runAll() }
 
-            // 规则④：默认焦点给日志本体，↑↓ 直接滚动
-            recycler.post { recycler.requestFocus() }
+            // 规则④：只有「重新自检」是操作项，默认焦点给它；日志内容不参与焦点
+            btnRerun.post { btnRerun.requestFocus() }
 
             runAll()
         } catch (t: Throwable) {
@@ -365,10 +365,9 @@ class ApiProbeActivity : FullscreenActivity() {
     }
 
     /**
-     * TV 滚动：条目全部不可聚焦，RecyclerView 自己拿到焦点时默认不消费
-     * 方向键（焦点找不到下一个可聚焦子项就原样上抛）→ 屏幕纹丝不动。
+     * TV 滚动：日志条目和列表容器均不参与焦点，避免整块日志被当成焦点高亮。
      * 这里直接在 Activity 层拦截 ↑↓ / PgUp / PgDn 驱动列表滚动；
-     * 焦点在「重新自检」上时按 ↓ 进入列表。
+     * 焦点留在「重新自检」上，按 ↓ 同样滚动日志。
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -378,13 +377,7 @@ class ApiProbeActivity : FullscreenActivity() {
                 KeyEvent.KEYCODE_DPAD_UP,
                 KeyEvent.KEYCODE_PAGE_DOWN,
                 KeyEvent.KEYCODE_PAGE_UP -> {
-                    if (currentFocus === btnRerun) {
-                        if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                            recycler.requestFocus()   // 从按钮进入日志列表
-                            return true
-                        }
-                        return super.dispatchKeyEvent(event)
-                    }
+                    // 焦点始终留在「重新自检」上，↑↓ 均可滚动日志，不会出现只能向下滚
                     val h = if (recycler.height > 0) recycler.height else 600
                     val step = when (event.keyCode) {
                         KeyEvent.KEYCODE_PAGE_DOWN -> -h * 4 / 5

@@ -11,8 +11,8 @@
     跑一次自检，结果念给我，我按实测值接线。
 
   规则落地：
-    ③ 日志用 RecyclerView，条目不可聚焦、焦点留在容器上 → ↑↓ 滚动日志
-    ④ 进页默认焦点给 RecyclerView
+    ③ 日志用 RecyclerView，条目和容器都不可聚焦 → ↑↓ 由页面滚动日志
+    ④ 进页默认焦点给「重新自检」
     6  有"正在自检"占位与重试按钮
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -67,9 +67,10 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:descendantFocusability="afterDescendants"
-            android:focusable="true"
-            android:focusableInTouchMode="true"
+            android:background="@android:color/transparent"
+            android:descendantFocusability="blocksDescendants"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
             android:paddingTop="@dimen/space_s"
             android:paddingBottom="@dimen/space_s"
             android:scrollbars="vertical" />

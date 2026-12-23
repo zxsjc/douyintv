@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
 
@@ -50,6 +51,7 @@ class AuthorActivity : FullscreenActivity() {
     private lateinit var tvTitle: TextView
     private lateinit var tvSub: TextView
     private lateinit var tvStatus: TextView
+    private lateinit var tvLoading: TextView
 
     /** ★ 本页自己的列表 —— 与 FeedBus 里的推荐流完全隔离 */
     private val items = ArrayList<DouyinApi.VideoItem>()
@@ -72,6 +74,7 @@ class AuthorActivity : FullscreenActivity() {
         tvTitle = findViewById(R.id.tvTitle) as TextView
         tvSub = findViewById(R.id.tvSub) as TextView
         tvStatus = findViewById(R.id.tvStatus) as TextView
+        tvLoading = findViewById(R.id.tvLoading) as TextView
 
         secUid = intent.getStringExtra("sec_uid") ?: ""
         authorName = intent.getStringExtra("author") ?: "作者"
@@ -86,9 +89,10 @@ class AuthorActivity : FullscreenActivity() {
         recycler.layoutManager = layoutManager
         recycler.adapter = adapter
         recycler.setHasFixedSize(false)
-        // 规则③防焦点飞出：网格内部交给 GridLayoutManager 自己找焦点
-        recycler.isFocusable = true
-        recycler.isFocusableInTouchMode = true
+        // 首批作品到达前不显示、不聚焦空列表，避免出现空白焦点过渡页
+        recycler.isFocusable = false
+        recycler.isFocusableInTouchMode = false
+        tvLoading.visibility = View.VISIBLE
         recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 val last = layoutManager.findLastVisibleItemPosition()
@@ -97,6 +101,7 @@ class AuthorActivity : FullscreenActivity() {
         })
 
         if (secUid.isBlank()) {
+            tvLoading.visibility = View.GONE
             tvStatus.text = "缺少作者 ID"
             return
         }
@@ -155,11 +160,13 @@ class AuthorActivity : FullscreenActivity() {
                     // ★ 2.42：只要「拿不到作品」都算「暂无作品」——
                     //   旧版会把接口的原始报错（aweme_list 为空 / status_code 之类，
                     //   甚至由此引出的「可能被封禁」猜测）直接摊给用户，看着像账号出事。
+                    tvLoading.visibility = View.GONE
                     tvStatus.text = emptyWorksText(DouyinApi.lastError)
                     return@post
                 }
                 if (r.videos.isEmpty()) {
                     hasMore = false
+                    tvLoading.visibility = View.GONE
                     tvStatus.text = if (items.isEmpty()) "暂无作品" else "没有更多作品了"
                     return@post
                 }
@@ -176,6 +183,7 @@ class AuthorActivity : FullscreenActivity() {
                 }
                 if (fresh.isEmpty()) {
                     hasMore = false
+                    tvLoading.visibility = View.GONE
                     tvStatus.text = "没有更多作品了"
                     return@post
                 }
@@ -189,16 +197,23 @@ class AuthorActivity : FullscreenActivity() {
 
                 // ★ 首次加载完成后显式把焦点交给列表首项 —— 规则要求
                 //   "页面切换后必须显式指定默认焦点，不能焦点凭空消失"
-                if (!firstLoadDone) {
-                    firstLoadDone = true
-                    recycler.post {
-                        val v = recycler.layoutManager?.findViewByPosition(0)
-                        if (v != null) v.requestFocus()
-                        else recycler.requestFocus()
-                    }
-                }
+                if (!firstLoadDone) showListReady()
             }
         }.start()
+    }
+
+    /** 第一批作品到达：显示网格，并把焦点直接交给首项（不经过空列表焦点态） */
+    private fun showListReady() {
+        firstLoadDone = true
+        tvLoading.visibility = View.GONE
+        recycler.visibility = View.VISIBLE
+        recycler.isFocusable = true
+        recycler.isFocusableInTouchMode = true
+        recycler.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        recycler.post {
+            val v = recycler.layoutManager?.findViewByPosition(0)
+            if (v != null) v.requestFocus() else recycler.requestFocus()
+        }
     }
 
     /**

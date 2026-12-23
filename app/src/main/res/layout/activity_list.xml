@@ -44,20 +44,38 @@
            2) 没有强制的 ViewHolder 复用契约，item 复杂度上来后滚动掉帧
          descendantFocusability="afterDescendants" 让【子项】优先获得焦点
          （TV 需要的是 item 高亮，而不是列表容器自己被选中）。 -->
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/recyclerView"
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:descendantFocusability="afterDescendants"
-        android:focusable="true"
-        android:focusableInTouchMode="true"
-        android:paddingLeft="@dimen/space_m"
-        android:paddingRight="@dimen/space_m"
-        android:paddingTop="@dimen/space_s"
-        android:paddingBottom="@dimen/space_s"
-        android:scrollbars="none" />
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recyclerView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:descendantFocusability="afterDescendants"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:paddingLeft="@dimen/space_m"
+            android:paddingRight="@dimen/space_m"
+            android:paddingTop="@dimen/space_s"
+            android:paddingBottom="@dimen/space_s"
+            android:scrollbars="none"
+            android:visibility="invisible" />
+
+        <!-- 首批数据回来前显示加载提示；空列表不参与焦点，避免过渡空白焦点页 -->
+        <TextView
+            android:id="@+id/tvLoading"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:focusable="false"
+            android:text="加载中…"
+            android:textColor="@color/text_secondary"
+            android:textSize="18sp" />
+
+    </FrameLayout>
 
     <TextView
         android:id="@+id/tvStatus"

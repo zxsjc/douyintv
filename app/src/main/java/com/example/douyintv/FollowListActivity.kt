@@ -39,6 +39,7 @@ class FollowListActivity : FullscreenActivity() {
     private lateinit var tvTitle: TextView
     private lateinit var tvSub: TextView
     private lateinit var tvStatus: TextView
+    private lateinit var tvLoading: TextView
 
     private val items = ArrayList<DouyinApi.FollowAuthor>()
 
@@ -69,6 +70,7 @@ class FollowListActivity : FullscreenActivity() {
         tvTitle = findViewById(R.id.tvTitle) as TextView
         tvSub = findViewById(R.id.tvSub) as TextView
         tvStatus = findViewById(R.id.tvStatus) as TextView
+        tvLoading = findViewById(R.id.tvLoading) as TextView
 
         tvTitle.text = "关注"   // ★ 2.42：原「我的关注」改名「关注」
         tvSub.text = "选一个作者 → 看他的作品　（返回键退出）"
@@ -78,8 +80,10 @@ class FollowListActivity : FullscreenActivity() {
         adapter = AuthorAdapter(items) { pos -> openAuthor(pos) }
         recycler.layoutManager = lm
         recycler.adapter = adapter
-        recycler.isFocusable = true
-        recycler.isFocusableInTouchMode = true
+        // 首批数据到达前不显示、不聚焦空列表，避免出现空白焦点过渡页
+        recycler.isFocusable = false
+        recycler.isFocusableInTouchMode = false
+        tvLoading.visibility = View.VISIBLE
         recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 val last = lm.findLastVisibleItemPosition()
@@ -114,6 +118,7 @@ class FollowListActivity : FullscreenActivity() {
                         tvStatus.text = "加载关注作者…（重试 $retries）"
                         handler.postDelayed({ loadMore() }, 1500)
                     } else {
+                        tvLoading.visibility = View.GONE
                         tvStatus.text = "加载失败：" + DouyinApi.lastError
                     }
                     return@post
@@ -121,6 +126,7 @@ class FollowListActivity : FullscreenActivity() {
                 retries = 0
                 if (r.authors.isEmpty()) {
                     hasMore = false
+                    tvLoading.visibility = View.GONE
                     tvStatus.text = if (items.isEmpty()) "还没有关注任何作者" else "已到底，共 ${items.size} 位作者"
                     return@post
                 }
@@ -178,15 +184,23 @@ class FollowListActivity : FullscreenActivity() {
                     handler.postDelayed({ loadMore() }, 200)
                 }
 
-                if (!firstLoadDone) {
-                    firstLoadDone = true
-                    recycler.post {
-                        val v = recycler.layoutManager?.findViewByPosition(0)
-                        if (v != null) v.requestFocus() else recycler.requestFocus()
-                    }
-                }
+                if (!firstLoadDone) showListReady()
             }
         }.start()
+    }
+
+    /** 第一批作者到达：显示列表，并把焦点直接交给首项（不经过空列表焦点态） */
+    private fun showListReady() {
+        firstLoadDone = true
+        tvLoading.visibility = View.GONE
+        recycler.visibility = View.VISIBLE
+        recycler.isFocusable = true
+        recycler.isFocusableInTouchMode = true
+        recycler.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        recycler.post {
+            val v = recycler.layoutManager?.findViewByPosition(0)
+            if (v != null) v.requestFocus() else recycler.requestFocus()
+        }
     }
 
     /**
