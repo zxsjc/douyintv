@@ -1,6 +1,5 @@
 package com.example.douyintv
 
-import android.app.Activity
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
@@ -14,7 +13,7 @@ import android.widget.TextView
  * 只展示版本号 + 签名指纹（作者名/二维码已移除）。
  * 签名指纹与 App 启动时的自校验联动：指纹不符（被重打包）时显示红条警告。
  */
-class AboutActivity : Activity() {
+class AboutActivity : FullscreenActivity() {
 
     private companion object {
         const val TAG = "About"

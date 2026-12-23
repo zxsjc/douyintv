@@ -1,6 +1,5 @@
 package com.example.douyintv
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -31,7 +30,7 @@ import android.widget.TextView
  *   <li>局部失败只改状态栏文字，不崩溃</li>
  * </ul>
  */
-class AuthorActivity : Activity() {
+class AuthorActivity : FullscreenActivity() {
 
     companion object {
         private const val TAG = "Author"

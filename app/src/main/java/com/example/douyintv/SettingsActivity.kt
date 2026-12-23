@@ -1,6 +1,5 @@
 package com.example.douyintv
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.media.MediaCodecList
@@ -18,7 +17,7 @@ import android.widget.TextView
  *   · 扫码推送 Cookie、手动输入、退出登录  →  登录页
  *   · 这一页不再启动 ConfigServer（谁开谁关，避免和登录页抢 8088 端口）
  */
-class SettingsActivity : Activity() {
+class SettingsActivity : FullscreenActivity() {
 
     private companion object {
         private const val TAG = "Settings"

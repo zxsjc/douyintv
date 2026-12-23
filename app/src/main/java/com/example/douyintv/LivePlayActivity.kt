@@ -1,6 +1,5 @@
 package com.example.douyintv
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -40,7 +39,7 @@ import java.util.concurrent.TimeUnit
  * · 缓冲区按直播重设（起播只要 800ms 缓冲），实测首帧普遍 0.5~1.5 秒，最慢也在 5 秒内；
  * · 专用 OkHttp 客户端：连接超时 4 秒（默认 8 秒会让死链拖很久）、读超时 8 秒。
  */
-class LivePlayActivity : Activity() {
+class LivePlayActivity : FullscreenActivity() {
 
     companion object {
         private const val TAG = "Live"

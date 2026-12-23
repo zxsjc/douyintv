@@ -1,6 +1,5 @@
 package com.example.douyintv
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
@@ -38,7 +37,7 @@ import com.google.zxing.qrcode.QRCodeWriter
  *   · 状态实时刷新（手机那边一保存，电视这边立刻变「已登录」）
  *   · 有明确的「退出登录」
  */
-class LoginActivity : Activity() {
+class LoginActivity : FullscreenActivity() {
 
     private companion object {
         private const val TAG = "Login"

@@ -1,6 +1,5 @@
 package com.example.douyintv
 
-import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
@@ -25,7 +24,7 @@ import android.widget.TextView
  *   1) 纯白 #FFFFFF —— 有黑斑 ⇒ 系统层；干净 ⇒ 播放器层
  *   2) 中灰 #808080 —— 第二组对照，排除纯白过曝掩盖浅色瑕疵的可能
  */
-class WhiteTestActivity : Activity() {
+class WhiteTestActivity : FullscreenActivity() {
 
     private companion object {
         const val TAG = "WhiteTest"

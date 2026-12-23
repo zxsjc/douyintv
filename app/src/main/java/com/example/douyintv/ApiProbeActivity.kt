@@ -1,6 +1,5 @@
 package com.example.douyintv
 
-import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -41,7 +40,7 @@ import java.net.URLEncoder
  * 所以本页试的是「endpoint + 参数组合」是否被服务端接受，
  * 而不是签名算法对不对（算法已在推荐流上验证过）。
  */
-class ApiProbeActivity : Activity() {
+class ApiProbeActivity : FullscreenActivity() {
 
     companion object {
         private const val TAG = "ApiProbe"

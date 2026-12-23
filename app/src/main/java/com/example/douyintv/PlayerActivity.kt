@@ -1,7 +1,6 @@
 package com.example.douyintv
 
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
@@ -30,7 +29,7 @@ import okhttp3.Request
  * 菜单里可进：作者主页 / 评论区 / 播放模式（自动连播·单集循环）/ 切换引擎 / 设置
  * 控制栏 3 秒自动淡出，不再遮挡画面。
  */
-class PlayerActivity : Activity(), SurfaceHolder.Callback, VideoEngine.Listener, PlayerMemoryAware {
+class PlayerActivity : FullscreenActivity(), SurfaceHolder.Callback, VideoEngine.Listener, PlayerMemoryAware {
 
     companion object {
         private const val TAG = "Player"

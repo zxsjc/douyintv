@@ -1,6 +1,5 @@
 package com.example.douyintv
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -28,7 +27,7 @@ import androidx.recyclerview.widget.RecyclerView
  * TV 适配：网格（一行 6 个）、item 自己可聚焦（OK 键=click）、
  * 滑到底自动续拉、返回键直接退出。
  */
-class FollowListActivity : Activity() {
+class FollowListActivity : FullscreenActivity() {
 
     companion object {
         private const val TAG = "FollowList"

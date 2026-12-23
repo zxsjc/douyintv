@@ -1,6 +1,5 @@
 package com.example.douyintv
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -26,7 +25,7 @@ import androidx.recyclerview.widget.RecyclerView
  * 热搜接口匿名可用（不需要登录 Cookie，也不需要任何签名），
  * 所以这页在没登录的情况下也能正常出内容。
  */
-class HotActivity : Activity() {
+class HotActivity : FullscreenActivity() {
 
     private companion object {
         const val TAG = "Hot"

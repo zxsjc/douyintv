@@ -1,6 +1,5 @@
 package com.example.douyintv
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -42,7 +41,7 @@ import androidx.recyclerview.widget.RecyclerView
  *   中文候选（meishi → 美食教程 / 美食测评），所以不需要内置拼音词库。
  *   老电视盒子基本没有输入法，键盘是自绘的，遥控器上下左右 + OK 就能打字。
  */
-class SearchActivity : Activity() {
+class SearchActivity : FullscreenActivity() {
 
     private companion object {
         const val TAG = "Search"

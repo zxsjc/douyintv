@@ -1,6 +1,5 @@
 package com.example.douyintv
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
@@ -38,7 +37,7 @@ import java.util.Locale
  *   网格内部                交给 GridLayoutManager 自动找焦点
  *   返回键                  优先退出占位态，其次才 finish
  */
-class MainActivity : Activity() {
+class MainActivity : FullscreenActivity() {
 
     private companion object {
         const val TAG = "Main"
